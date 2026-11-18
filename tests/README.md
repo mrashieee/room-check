@@ -19,8 +19,20 @@ Fast HTTP-level tests against a temporary server with a throwaway `DATA_DIR`:
 - empty-deck navigation stays in range
 - controller interactions honor the write-in toggle
 - survey questions keep their own write-in flags
+- pure room projections cover idle, closed and ended phases
+- LAN and custom-domain join URLs keep the `/join` path
+- health exposes phase, presentation and revision
+- QR accepts room links and rejects arbitrary public URLs unless the host is signed in
+- derived `phase` and `interaction` follow poll and reveal transitions
+- action responses include a monotonic revision
+- reset returns a live deck to the slides view
+- controller End interaction closes a survey and keeps its results
+- explicit End session ends the room even with an open survey
+- ending a closed survey ends the room instead of no-opping
 - resuming a live deck reopens the room
-- host logout requires an authenticated session
+- poll state survives a server restart
+- `PUBLIC_URL=https` does not force Secure cookies over local HTTP
+- host logout requires auth and revokes previously copied cookies
 
 ## Smoke test (browser)
 
@@ -40,8 +52,9 @@ The test starts a temporary Room Check server on a free local port with a throwa
 - controller token pairing, password pairing, fit, rotate, slide jump and slide controls
 - poll add/remove, vote, vote change, write-in and write-in disable toggle
 - per-question write-in flags through the host survey builder
-- reveal, Live Hands, survey back/next and results
+- reveal, Live Hands raise/lower/re-raise, survey back/next and results
 - End interaction from the host console and projector, with the audience returning to the presentation screen
+- closing a survey, then End session, with the audience reaching `/thanks` instead of remaining on stale results
 - share-card copy, PNG export and routes
 - public slide access restrictions
 - fullscreen toggles on landing, host and projector

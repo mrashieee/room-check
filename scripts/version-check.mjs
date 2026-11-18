@@ -35,9 +35,12 @@ for (const name of fs.readdirSync(path.join(root, "public"))) {
   }
 }
 
-const server = fs.readFileSync(path.join(root, "server.mjs"), "utf8");
+const server = [
+  fs.readFileSync(path.join(root, "server.mjs"), "utf8"),
+  fs.readFileSync(path.join(root, "server", "config.mjs"), "utf8"),
+].join("\n");
 if (!server.includes("PACKAGE_JSON")) {
-  failures.push("server.mjs no longer reads its version from package.json.");
+  failures.push("server.mjs / server/config.mjs no longer read their version from package.json.");
 }
 
 if (failures.length) {

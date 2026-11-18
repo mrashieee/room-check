@@ -7,6 +7,7 @@
 import { copyText, formatVoteCount, pluralize } from "./common.js";
 import { loadTheme } from "./theme.js";
 
+const loadingView = document.querySelector("#present-loading");
 const authView = document.querySelector("#present-auth");
 const setupView = document.querySelector("#present-setup");
 const displayView = document.querySelector("#present-display");
@@ -62,13 +63,13 @@ const stopButton = document.querySelector("#present-stop");
 let presentation = null;
 let round = null;
 let survey = null;
+let interaction = null;
 let controllerToken = "";
 let controllerBase = location.origin;
 let audienceJoinUrl = "";
 let allowUnload = false;
 let stateTimer = null;
 let uploading = false;
-let displayDismissed = false;
 let fitMode = "width";
 let displayRefreshBusy = false;
 let lastDisplayRev = 0;
@@ -205,7 +206,9 @@ function applyPresentation(next) {
 
 function updateHeaderActions() {
   const live = presentation?.status === "live";
-  const interactionVisible = Boolean(round?.status === "open" || survey?.status === "open");
+  const interactionVisible = interaction
+    ? Boolean(interaction.active)
+    : Boolean(round?.status === "open" || survey?.status === "open");
   endPresentationButton.hidden = !live;
   endSessionButton.hidden = false;
   endSessionButton.textContent = live && interactionVisible ? "End interaction" : "End session";
@@ -248,6 +251,7 @@ async function refreshPresentation() {
   presentation = payload.state?.presentation || null;
   round = payload.state?.round || null;
   survey = payload.state?.survey || null;
+  interaction = payload.state?.interaction || null;
   if (!presentation) {
     await createOrRefreshPresentation();
     return;
@@ -463,7 +467,6 @@ async function showDisplay() {
       // Keep showing the local deck if the refresh fails transiently.
     }
   }
-  displayDismissed = false;
   rememberDisplay(true);
   setupView.hidden = true;
   authView.hidden = true;
@@ -471,15 +474,16 @@ async function showDisplay() {
   applyFitMode();
   renderDisplay();
   refreshDisplayState();
-  if (!stateTimer) {
-    stateTimer = setInterval(refreshDisplayState, 350);
-  }
+  startDisplayPolling();
+}
+
+function startDisplayPolling() {
+  if (!stateTimer) stateTimer = setInterval(refreshDisplayState, 350);
 }
 
 function hideDisplayLocally() {
   if (displayView.hidden) return;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  displayDismissed = true;
   rememberDisplay(false);
   stopDisplayPolling();
   displayView.hidden = true;
@@ -502,6 +506,7 @@ async function refreshDisplayState() {
     presentation = payload.state?.presentation || null;
     round = payload.state?.round || null;
     survey = payload.state?.survey || null;
+    interaction = payload.state?.interaction || null;
     if (presentation) {
       fitMode = presentation.fitMode === "page" ? "page" : "width";
       applyFitMode();
@@ -517,7 +522,6 @@ async function refreshDisplayState() {
       stopDisplayPolling();
       displayView.hidden = true;
       setupView.hidden = false;
-      displayDismissed = false;
       round = null;
       survey = null;
       applyPresentation(presentation);
@@ -681,8 +685,9 @@ function renderSurvey(activeSurvey) {
 function renderDisplay() {
   if (!presentation) return;
   applyFitMode();
-  const activeRound = round;
-  const activeSurvey = survey;
+  const view = presentation.activeView || "slides";
+  const activeRound = view === "poll" || view === "hands" ? round : null;
+  const activeSurvey = view === "survey" ? survey : null;
   if (activeRound) {
     slideWrap.hidden = true;
     noSlidesView.hidden = true;
@@ -761,7 +766,6 @@ async function control(action, index, nextFitMode) {
 
 async function startPresentation() {
   try {
-    displayDismissed = false;
     await createOrRefreshPresentation({ forStart: true });
     const payload = await request("/api/host/presentation/start", { method: "POST" });
     presentation = payload.presentation;
@@ -809,7 +813,7 @@ async function endSession() {
   }
   try {
     if (liveSurvey) {
-      await request("/api/host/end", { method: "POST" });
+      await request("/api/host/survey/close", { method: "POST" });
       await refreshDisplayState();
       setStatus("Survey closed. Results are on the audience screens.");
       return;
@@ -820,7 +824,7 @@ async function endSession() {
       setStatus("Interaction ended. The presentation is still live.");
       return;
     }
-    await request("/api/host/end", { method: "POST" });
+    await request("/api/host/end-room", { method: "POST" });
   } catch (error) {
     setStatus(error?.message || "Could not end the session.", { error: true });
     return;
@@ -835,7 +839,6 @@ async function stopPresentation() {
     stopDisplayPolling();
     displayView.hidden = true;
     setupView.hidden = false;
-    displayDismissed = false;
     await refreshPresentation();
   } catch (error) {
     setStatus(error?.message || "Could not close the presentation.", { error: true });
@@ -957,7 +960,14 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && !displayView.hidden) refreshDisplayState();
+  if (document.visibilityState === "hidden") {
+    stopDisplayPolling();
+    return;
+  }
+  if (!displayView.hidden) {
+    refreshDisplayState();
+    startDisplayPolling();
+  }
 });
 
 async function init() {
@@ -981,6 +991,8 @@ async function init() {
     if (displayView.hidden) setupView.hidden = false;
   } catch {
     authView.hidden = false;
+  } finally {
+    if (loadingView) loadingView.hidden = true;
   }
 }
 

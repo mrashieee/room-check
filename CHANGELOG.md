@@ -2,6 +2,41 @@
 
 All notable changes to Room Check are documented here.
 
+## Unreleased
+
+### Fixed
+
+- Ending a session after a survey was already closed now ends the room instead of silently doing nothing
+- Host, projector and controller survey endings now share one intent: finish closes and keeps results, End session ends the room
+- Projector returns to the slide view when a survey closes or an interaction ends
+- Controller “Back to slides” no longer discards survey results
+- Interaction timers are cleared through one path when an interaction or room ends
+- Removed dead `displayDismissed` and `lastStateNow` client state
+
+### Changed
+
+- State responses now expose `phase`, `interaction` and `presentation.phase/view` for consistent client projections
+- Every state-bearing response includes a revision so action responses cannot be overwritten by stale polls or WebSockets
+- Interaction and room derivation lives in `state-machines.mjs`; legacy multi-question session state is deprecated
+- Added `POST /api/host/end-room` and `POST /api/host/survey/close`; `POST /api/host/end` remains compatible
+- Split the server into `server/config.mjs`, `server/domain.mjs`, `server/update.mjs`, `server/routes.mjs` and `server/errors.mjs`
+- LAN and custom-domain host consoles now build the audience link with `/join` instead of the site root
+- `PUBLIC_URL=https` no longer forces Secure cookies when the host opened a local HTTP URL
+- Logout now rotates the host session id and invalidates copied cookies immediately
+- Health checks expose the derived phase, presentation status and revision
+- The QR endpoint only accepts the room join link, the GitHub project link, or a host-authenticated custom link
+- Theme logo uploads now write and fsync a temporary file before renaming
+- Preflight checks free space on the data directory, not only the repository drive
+- `npm run share` refuses to start when the app port is already in use
+- Fixed landing-page 401 handling and closed-survey End session state
+- Survey finish now stays in the host console instead of jumping to `/thanks-host` while the deck is still live
+- The controller explains closed-survey results; the audience moves focus to the new screen heading
+- Hidden projector, controller and landing tabs pause polling
+- Fixed the audience hands toggle going stale when a direct action response shared a revision with the WebSocket snapshot
+- Added a saved-palette delete control and a projector loading state
+- Added cross-platform syntax-check and isolated-dev scripts
+- Updated `pdfjs-dist`, `playwright-core` and `ws` to their current patch releases
+
 ## 3.1.1 — 2026-11-08
 
 ### Fixed

@@ -24,6 +24,7 @@ let overlay;
 let panel;
 let closeButton;
 let paletteGrid;
+let paletteDeleteButton;
 let colorGrid;
 let contrastNote;
 let paletteNameInput;
@@ -85,6 +86,9 @@ function makeButton(className, attributes = {}) {
 function syncPaletteSelection() {
   for (const card of paletteGrid.querySelectorAll("[data-palette]")) {
     card.classList.toggle("is-selected", card.dataset.palette === draft.palette);
+  }
+  if (paletteDeleteButton) {
+    paletteDeleteButton.hidden = !draft.palette.startsWith("custom:");
   }
 }
 
@@ -236,6 +240,23 @@ async function loadCustomPalettes() {
     customPalettes = Array.isArray(result?.palettes) ? result.palettes : [];
   } catch {
     customPalettes = [];
+  }
+}
+
+async function deleteCustomPalette() {
+  if (!draft.palette.startsWith("custom:")) return;
+  const id = draft.palette.slice("custom:".length);
+  const palette = customPalettes.find((entry) => entry.id === id);
+  if (!palette || !window.confirm(`Delete the saved “${palette.name}” palette?`)) return;
+  try {
+    await api(`/api/host/palettes/${encodeURIComponent(id)}`, { method: "DELETE", body: {} });
+    customPalettes = customPalettes.filter((entry) => entry.id !== id);
+    draft.palette = "custom";
+    renderPaletteGrid();
+    syncPaletteSelection();
+    setStatus("Saved palette removed. Choose another or save a new one.");
+  } catch (error) {
+    setStatus(error.message || "Could not delete that palette.", { error: true });
   }
 }
 
@@ -565,6 +586,7 @@ export function initCustomizer() {
   panel = overlay?.querySelector(".customizer-panel");
   closeButton = document.querySelector("#customizer-close");
   paletteGrid = document.querySelector("#theme-palette-grid");
+  paletteDeleteButton = document.querySelector("#theme-palette-delete");
   colorGrid = document.querySelector("#theme-color-grid");
   contrastNote = document.querySelector("#theme-contrast");
   paletteNameInput = document.querySelector("#theme-palette-name");
@@ -625,6 +647,7 @@ export function initCustomizer() {
   resetButton.addEventListener("click", resetTheme);
   saveButton.addEventListener("click", saveTheme);
   paletteSaveButton.addEventListener("click", saveCustomPalette);
+  paletteDeleteButton?.addEventListener("click", deleteCustomPalette);
   paletteNameInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();

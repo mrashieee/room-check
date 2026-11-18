@@ -22,6 +22,7 @@ import {
 import { applyTheme, loadTheme } from "./theme.js";
 import { contrastRatio } from "./theme-config.js";
 import { initCustomizer, openCustomizer } from "./customizer.js";
+import { chooseInitialJoinUrl } from "./join-url.js";
 
 const DRAFT_KEY = "roomcheck.hostDraft.v2";
 const LEGACY_DRAFT_KEY = "roomcheck.hostDraft.v1";
@@ -181,7 +182,6 @@ let allowUnload = false;
 let config = null;
 let hostPollTimer = null;
 let hostPollBusy = false;
-let lastStateNow = 0;
 let wheelRoundId = null;
 let wheelOptions = [];
 let wheelAutoTimer = null;
@@ -840,24 +840,20 @@ function updateJoinUrlNote(isPublic) {
   }
 }
 
-function chooseInitialJoinUrl(configValue) {
-  const hostNames = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
-  if (!hostNames.has(location.hostname) && !configValue?.publicUrl) {
-    return location.origin;
-  }
-  return configValue?.joinUrl || location.origin;
-}
-
 async function loadConfig() {
   try {
     config = await api("/api/config");
   } catch {
     config = null;
   }
-  const initial = chooseInitialJoinUrl(config);
+  const initial = chooseInitialJoinUrl({
+    hostname: location.hostname,
+    origin: location.origin,
+    config,
+  });
   joinUrlInput.value = initial;
   applyJoinUrl(initial, { silent: true });
-  updateJoinUrlNote(Boolean(config?.publicUrl || initial !== config?.joinUrl));
+  updateJoinUrlNote(Boolean(config?.publicUrl));
 }
 
 function showStage(round) {
@@ -1456,14 +1452,12 @@ function applyState(state, rev = 0) {
   if (incomingRev) lastStateRev = incomingRev;
   if (!document.body.classList.contains("customizer-open")) applyTheme(state?.theme);
   const presentationLive = state?.presentation?.status === "live";
-  const interactionVisible = Boolean(
-    state?.round?.status === "open" || state?.survey?.status === "open",
-  );
+  const interactionVisible = state?.interaction
+    ? Boolean(state.interaction.active)
+    : Boolean(state?.round?.status === "open" || state?.survey?.status === "open");
   endPresentationButton.hidden = !presentationLive;
   endSessionButton.hidden = false;
   endSessionButton.textContent = presentationLive && interactionVisible ? "End interaction" : "End session";
-  const incomingNow = Number(state?.now) || 0;
-  lastStateNow = Math.max(lastStateNow, incomingNow);
   if (connection) connection.syncServerTime(state);
 
   if (state.survey) {
@@ -1857,9 +1851,13 @@ async function finishSurvey() {
   actionInFlight = true;
   setActionBusy(surveyFinishButton, true, "Finishing…");
   try {
-    await api("/api/host/end", { method: "POST", body: {} });
-    allowUnload = true;
-    location.href = "/thanks-host";
+    const result = await api("/api/host/survey/close", { method: "POST", body: {} });
+    applyState(result.state, result.rev);
+    showToast(
+      toast,
+      "Survey closed. Results are live on /join; the deck is still live.",
+      4200,
+    );
   } catch (error) {
     handleActionError(error);
   } finally {
@@ -1900,7 +1898,7 @@ async function nextSessionQuestion() {
   setActionBusy(nextQuestionButton, true, last ? "Finishing…" : "Opening…");
   try {
     if (last) {
-      await api("/api/host/end", { method: "POST", body: {} });
+      await api("/api/host/end-room", { method: "POST", body: {} });
       allowUnload = true;
       location.href = "/thanks-host";
     } else {
@@ -2342,7 +2340,7 @@ endSessionButton.addEventListener("click", async () => {
   endSessionButton.disabled = true;
   try {
     if (liveSurvey) {
-      const result = await api("/api/host/end", { method: "POST", body: {} });
+      const result = await api("/api/host/survey/close", { method: "POST", body: {} });
       applyState(result.state, result.rev);
       showToast(toast, "Survey closed. Results are ready.", 3200);
     } else if (liveInteraction) {
@@ -2353,7 +2351,7 @@ endSessionButton.addEventListener("click", async () => {
       applyState(result.state, result.rev);
       showToast(toast, "Interaction ended. The presentation is still live.", 3200);
     } else {
-      await api("/api/host/end", { method: "POST", body: {} });
+      await api("/api/host/end-room", { method: "POST", body: {} });
       allowUnload = true;
       location.href = "/thanks-host";
     }

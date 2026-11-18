@@ -165,6 +165,7 @@ async function main() {
       permissions: ["clipboard-read", "clipboard-write"],
     });
     const hostPage = await hostContext.newPage();
+    hostPage.on("dialog", (dialog) => dialog.accept());
     trackPage(hostPage, "host");
 
     console.log("1/15 protected landing");
@@ -308,7 +309,6 @@ async function main() {
     await waitVisible(hostPage.locator("#present-setup"));
     assert.equal(await hostPage.locator("#present-end-session").isHidden(), false);
     assert.equal(await text(hostPage.locator("#present-end-session")), "End interaction");
-    hostPage.once("dialog", (dialog) => dialog.accept());
     await hostPage.click("#present-end-session");
     await hostPage.waitForFunction(
       () => document.querySelector("#present-end-session")?.textContent === "End session",
@@ -494,6 +494,23 @@ async function main() {
     await controllerPage.click("#controller-hands-start");
     await waitVisible(audiencePage.locator("#screen-hands"));
     await audiencePage.click("#hands-toggle");
+    await audiencePage.waitForFunction(
+      () => /put hand down/i.test(document.querySelector("#hands-toggle-label")?.textContent || ""),
+      null,
+      { timeout: 15_000 },
+    );
+    await audiencePage.click("#hands-toggle");
+    await audiencePage.waitForFunction(
+      () => /raise hand/i.test(document.querySelector("#hands-toggle-label")?.textContent || ""),
+      null,
+      { timeout: 15_000 },
+    );
+    await audiencePage.click("#hands-toggle");
+    await audiencePage.waitForFunction(
+      () => /put hand down/i.test(document.querySelector("#hands-toggle-label")?.textContent || ""),
+      null,
+      { timeout: 15_000 },
+    );
     await controllerPage.waitForFunction(
       () => /1\s+hand/i.test(document.querySelector("#controller-interaction-count")?.textContent || ""),
       null,
@@ -655,7 +672,6 @@ async function main() {
     await waitVisible(hostPage.locator("#present-start"));
     await hostPage.click("#present-start");
     await waitVisible(hostPage.locator("#present-display"));
-    hostPage.once("dialog", (dialog) => dialog.accept());
     await hostPage.click("#present-stop");
     await hostPage.waitForURL((url) => url.pathname === "/thanks-host", { timeout: 15_000 });
     await waitVisible(hostPage.locator(".ended-copy h1"));
@@ -726,7 +742,6 @@ async function main() {
       const response = await fetch("/api/host/state", { credentials: "same-origin" });
       return (await response.json()).presentationToken;
     });
-    hostPage.once("dialog", (dialog) => dialog.accept());
     await hostPage.click("#present-discard");
     await hostPage.waitForFunction(() => document.querySelector("#present-start")?.textContent?.includes("Start session"));
     await waitVisible(hostPage.locator("#present-qr-panel"));
@@ -761,7 +776,6 @@ async function main() {
 
     await hostPage.goto(server.base + "/interactions", { waitUntil: "domcontentloaded" });
     await waitVisible(hostPage.locator("#host-app"));
-    hostPage.once("dialog", (dialog) => dialog.accept());
     await hostPage.setInputFiles("#import-questions-input", {
       name: "write-in-flags.json",
       mimeType: "application/json",
@@ -782,20 +796,33 @@ async function main() {
     );
     await hostPage.click("#start-button");
     await waitVisible(hostPage.locator("#survey-stage"), 15_000);
+    await waitVisible(audiencePage.locator("#screen-survey"), 15_000);
     const surveyFlags = await hostPage.evaluate(async () => {
       const response = await fetch("/api/state");
       const state = (await response.json()).state;
       return state.survey?.questions?.map((question) => question.allowCustom);
     });
     assert.deepEqual(surveyFlags, [false, true]);
-    await hostPage.evaluate(async () => {
-      await fetch("/api/host/reset", {
+
+    const surveyClose = await hostPage.evaluate(async () => {
+      const response = await fetch("/api/host/survey/close", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: "{}",
       });
+      return response.status;
     });
+    assert.equal(surveyClose, 200);
+    await waitVisible(audiencePage.locator("#screen-survey-results"), 15_000);
+    await hostPage.waitForFunction(
+      () => document.querySelector("#end-session-button")?.textContent === "End session",
+      null,
+      { timeout: 10_000 },
+    );
+    await hostPage.click("#end-session-button");
+    await hostPage.waitForURL((url) => url.pathname === "/thanks-host", { timeout: 15_000 });
+    await audiencePage.waitForURL((url) => url.pathname === "/thanks", { timeout: 15_000 });
 
     assert.deepEqual(pageErrors, [], `Browser page errors: ${pageErrors.join("; ")}`);
     console.log("15/15 done");

@@ -5,175 +5,61 @@
  */
 
 import http from "node:http";
-import net from "node:net";
-import os from "node:os";
 import path from "node:path";
 import fs from "node:fs";
 import crypto from "node:crypto";
-import { fileURLToPath } from "node:url";
 import express from "express";
-import QRCode from "qrcode";
 import { WebSocketServer, WebSocket } from "ws";
 import { COLOR_KEYS, DEFAULT_THEME, normalizeHex, normalizeTheme } from "./public/theme-config.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PUBLIC_DIR = path.join(__dirname, "public");
-const DATA_DIR = process.env.DATA_DIR
-  ? path.resolve(process.env.DATA_DIR)
-  : path.join(__dirname, ".data");
-const STATE_FILE = path.join(DATA_DIR, "state.json");
-const AUTH_FILE = path.join(DATA_DIR, "auth.json");
-const SESSION_SECRET_FILE = path.join(DATA_DIR, "session-secret");
-const PALETTES_FILE = path.join(DATA_DIR, "palettes.json");
-const PACKAGE_JSON = JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8"));
-const CURRENT_VERSION = PACKAGE_JSON.version;
-const UPDATE_REPO = process.env.UPDATE_REPO || "mrashieee/room-check";
-const UPDATE_API_URL =
-  process.env.UPDATE_API_URL ||
-  `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
-const UPDATE_CHECK_ENABLED = process.env.UPDATE_CHECK !== "off";
-const UPDATE_CACHE_MS = 6 * 60 * 60 * 1000;
-const UPDATE_ERROR_CACHE_MS = 5 * 60 * 1000;
-const UPDATE_FORCE_COOLDOWN_MS = 60 * 1000;
-
-const PORT = Number(process.env.PORT || 3000);
-if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
-  throw new Error(`Invalid PORT "${process.env.PORT}". Use a number between 1 and 65535.`);
-}
-const HOST_BIND = process.env.BIND_ADDRESS || "0.0.0.0";
-const TRUST_PROXY = (() => {
-  const entries = String(process.env.TRUST_PROXY ?? "loopback")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  const list = entries.length ? entries : ["loopback"];
-  const presets = {
-    loopback: ["127.0.0.1/8", "::1/128"],
-    linklocal: ["169.254.0.0/16", "fe80::/10"],
-    uniquelocal: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"],
-  };
-  const expanded = [];
-  for (const entry of list) {
-    const preset = presets[entry.toLowerCase()];
-    if (preset) {
-      expanded.push(...preset);
-      continue;
-    }
-    const [address, prefix, ...rest] = entry.split("/");
-    const family = net.isIP(address);
-    if (rest.length || !family) {
-      throw new Error(
-        `Invalid TRUST_PROXY entry "${entry}". Use loopback, linklocal, uniquelocal, an IP address or a CIDR range.`,
-      );
-    }
-    if (prefix !== undefined) {
-      const bits = Number(prefix);
-      const max = family === 6 ? 128 : 32;
-      if (!Number.isInteger(bits) || bits < 0 || bits > max) {
-        throw new Error(`Invalid TRUST_PROXY prefix in "${entry}".`);
-      }
-    }
-    expanded.push(entry);
-  }
-  return expanded;
-})();
-const SESSION_MAX_AGE_SEC = 60 * 60 * 12;
-const PASSWORD_MIN_LENGTH = 8;
-const PASSWORD_MAX_LENGTH = 200;
-const SCRYPT = {
-  N: 32768,
-  r: 8,
-  p: 1,
-  keylen: 64,
-  maxmem: 64 * 1024 * 1024,
-};
-const SETUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const TIEBREAK_MS = 9000;
-const PUBLIC_URL = (() => {
-  const raw = String(process.env.PUBLIC_URL || "").trim().replace(/\/+$/, "");
-  if (!raw) return "";
-  let parsed;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    throw new Error("PUBLIC_URL must be a full http:// or https:// origin.");
-  }
-  if (
-    !["http:", "https:"].includes(parsed.protocol) ||
-    parsed.pathname !== "/" ||
-    parsed.search ||
-    parsed.hash ||
-    parsed.username ||
-    parsed.password
-  ) {
-    throw new Error(
-      "PUBLIC_URL must be a full http:// or https:// origin with no path, query or credentials.",
-    );
-  }
-  return parsed.origin;
-})();
-const THEME_LOGO_MAX_BYTES = 256 * 1024;
-const THEME_LOGO_TYPES = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/webp": "webp",
-  "image/svg+xml": "svg",
-};
-const PRESENTATION_DIR = path.join(DATA_DIR, "presentation");
-const PRESENTATION_SLIDE_TYPES = new Map([
-  ["image/png", "png"],
-  ["image/jpeg", "jpg"],
-  ["image/webp", "webp"],
-]);
-const PRESENTATION_MAX_SLIDES = 80;
-const PRESENTATION_SLIDE_MAX_BYTES = 25 * 1024 * 1024;
-const PRESENTATION_RETENTION_DAYS = (() => {
-  const value = Number(process.env.PRESENTATION_RETENTION_DAYS || 7);
-  return Number.isFinite(value) ? Math.max(1, value) : 7;
-})();
-const LIMITS = {
-  title: 52,
-  question: 160,
-  option: 52,
-  minOptions: 2,
-  maxOptions: 10,
-  minDuration: 10,
-  maxDuration: 600,
-  maxSurveyDuration: 3600,
-  maxQuestions: 20,
-  maxCustomOptions: 100,
-  maxSurveyRespondents: 5000,
-};
-
-const OPTION_COLORS = ["lime", "coral", "blue", "pink", "violet", "sand", "mint", "ice", "peach", "rose"];
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function findLanAddress() {
-  const interfaces = os.networkInterfaces();
-  const candidates = [];
-  const virtualPattern = /^(docker|veth|br-|virbr|vmnet|tailscale|zt|tun|tap|wg|lo)/i;
-
-  for (const [name, entries] of Object.entries(interfaces)) {
-    for (const entry of entries || []) {
-      if (entry.family === "IPv4" && !entry.internal) {
-        candidates.push({ ip: entry.address, virtual: virtualPattern.test(name) });
-      }
-    }
-  }
-
-  const physical = candidates.filter((entry) => !entry.virtual);
-  const pool = physical.length ? physical : candidates;
-  const address =
-    pool.find((entry) => entry.ip.startsWith("192.168."))?.ip ||
-    pool.find((entry) => entry.ip.startsWith("10."))?.ip ||
-    pool.find((entry) => /^172\.(1[6-9]|2\d|3[01])\./.test(entry.ip))?.ip ||
-    pool[0]?.ip;
-  return address || null;
-}
-
-const LAN_URL = "http://" + (findLanAddress() || "localhost") + ":" + PORT;
-const JOIN_URL = (PUBLIC_URL || LAN_URL).replace(/\/+$/, "") + "/join";
-const IS_PUBLIC = Boolean(PUBLIC_URL);
+import { describeInteraction, roomPhase } from "./state-machines.mjs";
+import {
+  DATA_DIR,
+  HOST_BIND,
+  IS_PUBLIC,
+  JOIN_URL,
+  LIMITS,
+  OPTION_COLORS,
+  PORT,
+  PRESENTATION_DIR,
+  PRESENTATION_MAX_SLIDES,
+  PRESENTATION_RETENTION_DAYS,
+  PRESENTATION_SLIDE_MAX_BYTES,
+  PUBLIC_DIR,
+  PUBLIC_URL,
+  ROOT,
+  SESSION_MAX_AGE_SEC,
+  SETUP_CODE_ALPHABET,
+  SCRYPT,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  STATE_FILE,
+  AUTH_FILE,
+  SESSION_SECRET_FILE,
+  PALETTES_FILE,
+  THEME_LOGO_MAX_BYTES,
+  THEME_LOGO_TYPES,
+  TRUST_PROXY,
+} from "./server/config.mjs";
+import {
+  allOptions,
+  buildResults,
+  cleanString,
+  createRound,
+  normalizeQuestion,
+  normalizeStoredCustomOptions,
+  normalizeStoredPresentation,
+  normalizeStoredSession,
+  normalizeStoredSurvey,
+  personalState,
+  presentationSlidePath,
+  publicPresentation,
+  publicSurvey,
+  publicTieBreak,
+  resolveCustomOption,
+  voteCount,
+} from "./server/domain.mjs";
+import { HttpError } from "./server/errors.mjs";
+import { registerRoutes } from "./server/routes.mjs";
 
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 try {
@@ -200,10 +86,6 @@ let state = {
   theme: normalizeTheme(DEFAULT_THEME),
 };
 let customPalettes = [];
-let updateCache = null;
-let updateCacheAt = 0;
-let updateCheckPromise = null;
-let updateLastForceAt = 0;
 let revealTimer = null;
 let tieBreakTimer = null;
 let surveyTimer = null;
@@ -212,389 +94,22 @@ let broadcastTimer = null;
 let saveChain = Promise.resolve();
 let shuttingDown = false;
 
-function cleanString(value, maxLength) {
-  if (typeof value !== "string") return "";
-  return value.replace(/\s+/g, " ").trim().slice(0, maxLength);
+function clearInteractionTimers() {
+  if (revealTimer) {
+    clearTimeout(revealTimer);
+    revealTimer = null;
+  }
+  if (tieBreakTimer) {
+    clearTimeout(tieBreakTimer);
+    tieBreakTimer = null;
+  }
+  if (surveyTimer) {
+    clearTimeout(surveyTimer);
+    surveyTimer = null;
+  }
 }
 
-function normalizeQuestion(value) {
-  if (typeof value !== "string") return "";
-  return value.replace(/\r\n/g, "\n").replace(/[ \t]+/g, " ").trim().slice(0, LIMITS.question);
-}
-
-function validateRoundInput(body) {
-  if (!body || typeof body !== "object") {
-    throw new HttpError(400, "Invalid poll details.");
-  }
-
-  const mode = body.mode === "hands" ? "hands" : "poll";
-  const title = cleanString(body.title, LIMITS.title) || "Room Check";
-  const question = normalizeQuestion(body.question);
-  if (!question) throw new HttpError(400, "Add a question for the room.");
-
-  if (mode === "hands") {
-    return {
-      mode,
-      title,
-      question,
-      options: [],
-      durationSec: 0,
-      spinOnTie: false,
-    };
-  }
-
-  if (!Array.isArray(body.options)) throw new HttpError(400, "Add at least two answers.");
-
-  const options = [];
-  const seen = new Set();
-  for (const raw of body.options) {
-    const label = cleanString(raw, LIMITS.option);
-    if (!label) continue;
-    const key = label.toLocaleLowerCase();
-    if (seen.has(key)) throw new HttpError(400, "Each answer needs to be different.");
-    seen.add(key);
-    options.push({
-      id: "o" + (options.length + 1),
-      label,
-      color: OPTION_COLORS[options.length % OPTION_COLORS.length],
-    });
-  }
-
-  if (options.length < LIMITS.minOptions) throw new HttpError(400, "Add at least two answers.");
-  if (options.length > LIMITS.maxOptions) throw new HttpError(400, "Keep it to ten answers or fewer.");
-
-  let durationSec;
-  if (body.durationSec === undefined || body.durationSec === null || body.durationSec === "") {
-    durationSec = 60;
-  } else {
-    durationSec = Number(body.durationSec);
-    if (!Number.isFinite(durationSec)) {
-      throw new HttpError(400, "The timer must be a number of seconds.");
-    }
-    durationSec = Math.round(durationSec);
-  }
-  if (durationSec !== 0 && (durationSec < LIMITS.minDuration || durationSec > LIMITS.maxDuration)) {
-    throw new HttpError(400, "Choose a timer between 10 seconds and 10 minutes, or turn it off.");
-  }
-  if (body.spinOnTie !== undefined && typeof body.spinOnTie !== "boolean") {
-    throw new HttpError(400, "The tie-breaker setting must be true or false.");
-  }
-  if (body.allowCustom !== undefined && typeof body.allowCustom !== "boolean") {
-    throw new HttpError(400, "The write-in setting must be true or false.");
-  }
-
-  return {
-    mode,
-    title,
-    question,
-    options,
-    durationSec,
-    spinOnTie: body.spinOnTie !== false,
-    allowCustom: body.allowCustom !== false,
-  };
-}
-
-function validateSessionInput(body) {
-  if (!body || typeof body !== "object") {
-    throw new HttpError(400, "Invalid session details.");
-  }
-
-  const title = cleanString(body.title, LIMITS.title) || "Room Check";
-  const rawQuestions = Array.isArray(body.questions) ? body.questions : [];
-  if (rawQuestions.length === 0) {
-    throw new HttpError(400, "Add at least one question to the session.");
-  }
-  if (rawQuestions.length > LIMITS.maxQuestions) {
-    throw new HttpError(400, `Keep the session to ${LIMITS.maxQuestions} questions or fewer.`);
-  }
-
-  const questions = rawQuestions.map((raw, index) => {
-    try {
-      return validateRoundInput({
-        mode: "poll",
-        title,
-        question: raw?.question,
-        options: raw?.options,
-        durationSec: raw?.durationSec,
-        spinOnTie: raw?.spinOnTie,
-        allowCustom: raw?.allowCustom ?? body.allowCustom ?? true,
-      });
-    } catch (error) {
-      throw new HttpError(
-        error instanceof HttpError ? error.status : 400,
-        `Question ${index + 1}: ${error?.message || "Check the question details."}`,
-      );
-    }
-  });
-
-  return { title, questions };
-}
-
-function validateSurveyInput(body) {
-  if (!body || typeof body !== "object") {
-    throw new HttpError(400, "Invalid survey details.");
-  }
-
-  const title = cleanString(body.title, LIMITS.title) || "Room Check";
-  const rawQuestions = Array.isArray(body.questions) ? body.questions : [];
-  if (rawQuestions.length === 0) {
-    throw new HttpError(400, "Add at least one question to the survey.");
-  }
-  if (rawQuestions.length > LIMITS.maxQuestions) {
-    throw new HttpError(400, `Keep the survey to ${LIMITS.maxQuestions} questions or fewer.`);
-  }
-
-  const questions = rawQuestions.map((raw, index) => {
-    try {
-      const question = validateRoundInput({
-        mode: "poll",
-        title,
-        question: raw?.question,
-        options: raw?.options,
-        durationSec: 0,
-        spinOnTie: false,
-        allowCustom: raw?.allowCustom ?? body.allowCustom ?? true,
-      });
-      return {
-        id: crypto.randomUUID(),
-        question: question.question,
-        options: question.options,
-        customOptions: [],
-        allowCustom: question.allowCustom !== false,
-      };
-    } catch (error) {
-      throw new HttpError(
-        error instanceof HttpError ? error.status : 400,
-        `Question ${index + 1}: ${error?.message || "Check the question details."}`,
-      );
-    }
-  });
-
-  let durationSec = Number(body.durationSec);
-  if (!Number.isFinite(durationSec)) durationSec = 0;
-  durationSec = Math.round(durationSec);
-  if (
-    durationSec !== 0 &&
-    (durationSec < 60 || durationSec > LIMITS.maxSurveyDuration)
-  ) {
-    throw new HttpError(
-      400,
-      `Choose a survey timer between 1 and ${LIMITS.maxSurveyDuration / 60} minutes, or turn it off.`,
-    );
-  }
-
-  return { title, questions, durationSec };
-}
-
-function createRound(details) {
-  const startedAt = Date.now();
-  const base = {
-    id: crypto.randomUUID(),
-    mode: details.mode === "hands" ? "hands" : "poll",
-    title: details.title,
-    question: details.question,
-    status: "open",
-    startedAt,
-    allowCustom: details.allowCustom !== false,
-  };
-
-  if (base.mode === "hands") {
-    return {
-      ...base,
-      options: [],
-      durationSec: 0,
-      endsAt: null,
-      revealedAt: null,
-      revealReason: null,
-      closedAt: null,
-      tieBreak: null,
-      votes: {},
-      hands: {},
-    };
-  }
-
-  return {
-    ...base,
-    options: details.options,
-    customOptions: [],
-    durationSec: details.durationSec,
-    spinOnTie: Boolean(details.spinOnTie),
-    endsAt: details.durationSec > 0 ? startedAt + details.durationSec * 1000 : null,
-    revealedAt: null,
-    revealReason: null,
-    tieBreak: null,
-    votes: {},
-  };
-}
-
-function capitalizeFirstLetter(value) {
-  const text = String(value || "");
-  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
-}
-
-function normalizeOptionText(value) {
-  return String(value || "")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .split(" ")
-    .filter(Boolean)
-    .sort()
-    .join(" ");
-}
-
-function levenshteinDistance(left, right) {
-  if (left === right) return 0;
-  if (!left.length) return right.length;
-  if (!right.length) return left.length;
-  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= left.length; i += 1) {
-    const current = [i];
-    for (let j = 1; j <= right.length; j += 1) {
-      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
-      current[j] = Math.min(
-        current[j - 1] + 1,
-        previous[j] + 1,
-        previous[j - 1] + cost,
-      );
-    }
-    previous = current;
-  }
-  return previous[right.length];
-}
-
-function optionSignature(value) {
-  const normalized = normalizeOptionText(value);
-  const digits = (normalized.match(/\d+/g) || []).join(",");
-  const singleLetters = normalized
-    .split(" ")
-    .filter((token) => token.length === 1)
-    .sort()
-    .join("");
-  return `${digits}|${singleLetters}`;
-}
-
-function similarOptionText(left, right) {
-  const a = normalizeOptionText(left);
-  const b = normalizeOptionText(right);
-  if (!a || !b) return false;
-  if (a === b) return true;
-  if (optionSignature(left) !== optionSignature(right)) return false;
-  const maxLength = Math.max(a.length, b.length);
-  if (Math.min(a.length, b.length) < 3) return false;
-  const allowed = maxLength <= 5 ? 1 : maxLength <= 10 ? 2 : 3;
-  const distance = levenshteinDistance(a, b);
-  return distance <= allowed && distance / maxLength <= 0.34;
-}
-
-function findMatchingOption(label, options) {
-  return (options || []).find((option) => similarOptionText(label, option.label)) || null;
-}
-
-function resolveCustomOption(container, playerId, label) {
-  const cleaned = capitalizeFirstLetter(cleanString(label, LIMITS.option));
-  if (!cleaned) throw new HttpError(400, "Write an option first.");
-  const customOptions = Array.isArray(container.customOptions) ? container.customOptions : [];
-  if (customOptions.some((option) => option.createdBy === playerId)) {
-    throw new HttpError(409, "You can only add one option.");
-  }
-
-  const hostMatch = findMatchingOption(cleaned, container.options);
-  if (hostMatch) return hostMatch;
-  const customMatch = findMatchingOption(cleaned, customOptions);
-  if (customMatch) return customMatch;
-
-  if (customOptions.length >= LIMITS.maxCustomOptions) {
-    throw new HttpError(409, "The room has reached the custom option limit.");
-  }
-
-  const option = {
-    id: `custom-${crypto.randomUUID()}`,
-    label: cleaned,
-    color: OPTION_COLORS[(container.options.length + customOptions.length) % OPTION_COLORS.length],
-    createdBy: playerId,
-    normalized: normalizeOptionText(cleaned),
-  };
-  customOptions.push(option);
-  container.customOptions = customOptions;
-  return option;
-}
-
-function allOptions(container) {
-  return [...(container.options || []), ...(container.customOptions || [])];
-}
-
-function voteCount(round) {
-  return Object.keys(round.votes || {}).length;
-}
-
-function buildResults(round) {
-  const total = voteCount(round);
-  const customIds = new Set((round.customOptions || []).map((option) => option.id));
-  const counts = allOptions(round)
-    .map((option) => ({
-      optionId: option.id,
-      label: option.label,
-      color: option.color,
-      count: 0,
-      custom: customIds.has(option.id),
-    }))
-    .filter((entry) => !entry.custom || (round.votes && Object.values(round.votes).some((vote) => vote.optionId === entry.optionId)));
-
-  for (const vote of Object.values(round.votes || {})) {
-    const target = counts.find((entry) => entry.optionId === vote.optionId);
-    if (target) target.count += 1;
-  }
-
-  if (!total) {
-    return {
-      total: 0,
-      winners: [],
-      options: counts.map((entry) => ({ ...entry, percent: 0 })),
-    };
-  }
-
-  const max = Math.max(...counts.map((entry) => entry.count));
-  return {
-    total,
-    winners: counts.filter((entry) => entry.count === max).map((entry) => entry.optionId),
-    options: withLargestRemainderPercents(counts),
-  };
-}
-
-function withLargestRemainderPercents(entries) {
-  const total = entries.reduce((sum, entry) => sum + entry.count, 0);
-  if (!total) return entries.map((entry) => ({ ...entry, percent: 0 }));
-  const raw = entries.map((entry) => (entry.count / total) * 100);
-  const floored = raw.map(Math.floor);
-  let remainder = 100 - floored.reduce((sum, value) => sum + value, 0);
-  const order = raw
-    .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
-    .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
-  for (let i = 0; i < order.length && remainder > 0; i += 1) {
-    floored[order[i].index] += 1;
-    remainder -= 1;
-  }
-  return entries.map((entry, index) => ({ ...entry, percent: floored[index] }));
-}
-
-function publicTieBreak(round, result) {
-  if (!round.spinOnTie || !result || result.total === 0 || result.winners.length < 2) return null;
-
-  const tieBreak = round.tieBreak;
-  if (!tieBreak) {
-    return { status: "ready", winnerOptionId: null, endsAt: null };
-  }
-  return {
-    status: tieBreak.status,
-    winnerOptionId: tieBreak.status === "done" ? tieBreak.winnerOptionId : null,
-    endsAt: tieBreak.endsAt || null,
-  };
-}
-
+/** @deprecated Legacy multi-question poll sequence; the host UI uses surveys. */
 function publicSession() {
   const session = state.session;
   if (!session) return null;
@@ -604,110 +119,6 @@ function publicSession() {
     index: session.index + 1,
     total: session.questions.length,
     startedAt: session.startedAt,
-  };
-}
-
-function publicPresentation(presentation, { includeSlides = true, slideToken = "" } = {}) {
-  if (!presentation) return null;
-  const tokenQuery = slideToken ? `?token=${encodeURIComponent(slideToken)}` : "";
-  return {
-    id: presentation.id,
-    title: presentation.title,
-    status: presentation.status,
-    activeView: presentation.activeView || "slides",
-    fitMode: presentation.fitMode === "page" ? "page" : "width",
-    scroll: Number.isFinite(Number(presentation.scroll))
-      ? Math.min(1, Math.max(0, Number(presentation.scroll)))
-      : 0,
-    currentIndex: presentation.currentIndex,
-    slideCount: presentation.slides.length,
-    startedAt: presentation.startedAt || null,
-    closedAt: presentation.closedAt || null,
-    ...(includeSlides
-      ? {
-          slides: presentation.slides.map((slide) => ({
-            id: slide.id,
-            name: slide.name,
-            src: `/api/presentation/slide/${slide.id}${tokenQuery}`,
-            rotation: slide.rotation || 0,
-          })),
-        }
-      : {}),
-  };
-}
-
-function surveyCounts(survey) {
-  const questions = {};
-  let totalRespondents = 0;
-  for (const response of Object.values(survey.responses || {})) {
-    let answeredAny = false;
-    for (const question of survey.questions) {
-      if (response?.answers?.[question.id]) {
-        questions[question.id] = (questions[question.id] || 0) + 1;
-        answeredAny = true;
-      }
-    }
-    if (answeredAny) totalRespondents += 1;
-  }
-  return { totalRespondents, questions };
-}
-
-function surveyResults(survey) {
-  return survey.questions.map((question) => {
-    const customIds = new Set((question.customOptions || []).map((option) => option.id));
-    const options = allOptions(question);
-    const counts = new Map(options.map((option) => [option.id, 0]));
-    let total = 0;
-    for (const response of Object.values(survey.responses || {})) {
-      const optionId = response?.answers?.[question.id];
-      if (counts.has(optionId)) {
-        counts.set(optionId, counts.get(optionId) + 1);
-        total += 1;
-      }
-    }
-    const listed = options
-      .map((option) => {
-        const count = counts.get(option.id) || 0;
-        return {
-          optionId: option.id,
-          label: option.label,
-          color: option.color,
-          count,
-          custom: customIds.has(option.id),
-        };
-      })
-      .filter((option) => !option.custom || option.count > 0);
-    return {
-      questionId: question.id,
-      question: question.question,
-      total,
-      options: withLargestRemainderPercents(listed),
-    };
-  });
-}
-
-function publicSurvey(survey, { includeCounts = false } = {}) {
-  return {
-    id: survey.id,
-    title: survey.title,
-    status: survey.status,
-    durationSec: survey.durationSec,
-    startedAt: survey.startedAt,
-    endsAt: survey.endsAt,
-    closedAt: survey.closedAt || null,
-    questions: survey.questions.map((question) => ({
-      id: question.id,
-      question: question.question,
-      allowCustom: question.allowCustom !== false,
-      options: question.options.map(({ id, label, color }) => ({ id, label, color })),
-      ...(includeCounts
-        ? {
-            customOptions: (question.customOptions || []).map(({ id, label }) => ({ id, label })),
-          }
-        : {}),
-    })),
-    ...(survey.status === "closed" ? { results: surveyResults(survey) } : {}),
-    ...(includeCounts ? { counts: surveyCounts(survey) } : {}),
   };
 }
 
@@ -721,6 +132,8 @@ function publicState({ includeCounts = false, includeSlides = false, slideToken 
       survey: publicSurvey(survey, { includeCounts }),
       presentation: publicPresentation(state.presentation, { includeSlides, slideToken }),
       theme: state.theme,
+      phase: roomPhase(state),
+      interaction: describeInteraction(state),
       closed: survey.status === "closed",
       closedAt: survey.closedAt || null,
     };
@@ -736,6 +149,8 @@ function publicState({ includeCounts = false, includeSlides = false, slideToken 
       survey: null,
       presentation: publicPresentation(state.presentation, { includeSlides, slideToken }),
       theme: state.theme,
+      phase: roomPhase(state),
+      interaction: describeInteraction(state),
       closed: Boolean(state.sessionClosedAt),
       closedAt: state.sessionClosedAt || null,
     };
@@ -748,6 +163,8 @@ function publicState({ includeCounts = false, includeSlides = false, slideToken 
       survey: null,
       presentation: publicPresentation(state.presentation, { includeSlides, slideToken }),
       theme: state.theme,
+      phase: roomPhase(state),
+      interaction: describeInteraction(state),
       closed: false,
       closedAt: null,
       round: {
@@ -771,6 +188,8 @@ function publicState({ includeCounts = false, includeSlides = false, slideToken 
     survey: null,
     presentation: publicPresentation(state.presentation, { includeSlides, slideToken }),
     theme: state.theme,
+    phase: roomPhase(state),
+    interaction: describeInteraction(state),
     closed: false,
     closedAt: null,
     round: {
@@ -796,65 +215,6 @@ function publicState({ includeCounts = false, includeSlides = false, slideToken 
       tieBreak: round.status === "revealed" ? publicTieBreak(round, result) : null,
       results: result,
     },
-  };
-}
-
-function personalState(round, playerId, survey = null) {
-  if (survey) {
-    const response = playerId && Object.prototype.hasOwnProperty.call(survey.responses, playerId)
-      ? survey.responses[playerId]
-      : null;
-    const answers = response?.answers ? { ...response.answers } : {};
-    const customOptions = {};
-    const createdCustomOptions = {};
-    for (const question of survey.questions) {
-      const selected = (question.customOptions || []).find(
-        (option) => option.id === answers[question.id],
-      );
-      if (selected) {
-        customOptions[question.id] = { id: selected.id, label: selected.label };
-      }
-      const created = (question.customOptions || []).find(
-        (option) => option.createdBy === playerId,
-      );
-      if (created) {
-        createdCustomOptions[question.id] = { id: created.id, label: created.label };
-      }
-    }
-    return {
-      surveyId: survey.id,
-      answers,
-      customOptions,
-      createdCustomOptions,
-      updatedAt: response?.updatedAt || null,
-    };
-  }
-  if (!round) return null;
-  if (round.mode === "hands") {
-    return {
-      roundId: round.id,
-      optionId: null,
-      raised: Boolean(playerId && Object.prototype.hasOwnProperty.call(round.hands, playerId)),
-    };
-  }
-  const hasVote =
-    playerId && Object.prototype.hasOwnProperty.call(round.votes, playerId)
-      ? round.votes[playerId]
-      : null;
-  const createdCustom = playerId
-    ? (round.customOptions || []).find((option) => option.createdBy === playerId)
-    : null;
-  const selectedCustom = hasVote
-    ? (round.customOptions || []).find((option) => option.id === hasVote.optionId)
-    : null;
-  return {
-    roundId: round.id,
-    optionId: hasVote ? hasVote.optionId : null,
-    raised: null,
-    customOption: createdCustom ? { id: createdCustom.id, label: createdCustom.label } : null,
-    selectedCustomOption: selectedCustom
-      ? { id: selectedCustom.id, label: selectedCustom.label }
-      : null,
   };
 }
 
@@ -1092,228 +452,6 @@ function persistCustomPalettes() {
   }
 }
 
-function normalizeStoredSession(raw, round) {
-  if (!raw || typeof raw !== "object" || !round || round.mode !== "poll") return null;
-  if (!Array.isArray(raw.questions) || raw.questions.length === 0) return null;
-  if (raw.questions.length > LIMITS.maxQuestions) return null;
-
-  const title = cleanString(raw.title, LIMITS.title) || round.title || "Room Check";
-  const questions = [];
-  for (const question of raw.questions) {
-    try {
-      questions.push(
-        validateRoundInput({
-          mode: "poll",
-          title,
-          question: question?.question,
-          options: Array.isArray(question?.options)
-            ? question.options.map((option) => (typeof option === "string" ? option : option?.label))
-            : [],
-          durationSec: question?.durationSec,
-          spinOnTie: question?.spinOnTie,
-          allowCustom: question?.allowCustom,
-        }),
-      );
-    } catch {
-      return null;
-    }
-  }
-
-  const index = Number(raw.index);
-  if (!Number.isInteger(index) || index < 0 || index >= questions.length) return null;
-  return {
-    id: typeof raw.id === "string" && raw.id ? raw.id : crypto.randomUUID(),
-    title,
-    questions,
-    index,
-    startedAt: Number(raw.startedAt) || Date.now(),
-  };
-}
-
-function normalizeStoredCustomOptions(rawOptions, baseOptions, limit = LIMITS.maxCustomOptions) {
-  if (!Array.isArray(rawOptions)) return [];
-  const seenIds = new Set((baseOptions || []).map((option) => option.id));
-  const seenCreators = new Set();
-  const options = [];
-  for (const raw of rawOptions) {
-    if (options.length >= limit) break;
-    const id = typeof raw?.id === "string" && raw.id ? raw.id : "";
-    const label = capitalizeFirstLetter(cleanString(raw?.label, LIMITS.option));
-    const createdBy = typeof raw?.createdBy === "string" ? raw.createdBy : "";
-    if (!id || !label || !/^[a-zA-Z0-9_-]{16,64}$/.test(createdBy)) continue;
-    if (seenIds.has(id) || seenCreators.has(createdBy)) continue;
-    seenIds.add(id);
-    seenCreators.add(createdBy);
-    options.push({
-      id,
-      label,
-      color: raw.color || OPTION_COLORS[options.length % OPTION_COLORS.length],
-      createdBy,
-      normalized: normalizeOptionText(label),
-    });
-  }
-  return options;
-}
-
-function presentationSlidePath(presentationId, slideId, ext) {
-  if (!UUID_RE.test(presentationId || "") || !UUID_RE.test(slideId || "")) {
-    throw new HttpError(400, "That slide does not exist.");
-  }
-  const safeExt = ["png", "jpg", "webp"].includes(ext) ? ext : "png";
-  return path.join(PRESENTATION_DIR, presentationId, `${slideId}.${safeExt}`);
-}
-
-function normalizeStoredPresentation(raw) {
-  if (!raw || typeof raw !== "object") return null;
-  if (!UUID_RE.test(raw.id || "")) return null;
-  if (typeof raw.title !== "string") return null;
-  if (!["ready", "live", "closed"].includes(raw.status)) return null;
-  if (!Array.isArray(raw.slides)) return null;
-
-  const slides = [];
-  for (const slide of raw.slides) {
-    if (slides.length >= PRESENTATION_MAX_SLIDES) break;
-    if (!slide || !UUID_RE.test(slide.id || "") || typeof slide.name !== "string") continue;
-    const ext = PRESENTATION_SLIDE_TYPES.get(slide.type) || (slide.ext === "jpg" ? "jpg" : slide.ext);
-    if (!PRESENTATION_SLIDE_TYPES.has(slide.type) && !["png", "jpg", "webp"].includes(ext)) continue;
-    const fileExt = ext || PRESENTATION_SLIDE_TYPES.get(slide.type);
-    if (!fs.existsSync(presentationSlidePath(raw.id, slide.id, fileExt))) continue;
-    const type = PRESENTATION_SLIDE_TYPES.has(slide.type)
-      ? slide.type
-      : `image/${fileExt === "jpg" ? "jpeg" : fileExt}`;
-    slides.push({
-      id: slide.id,
-      name: cleanString(slide.name, 80) || "Slide",
-      type,
-      ext: fileExt,
-      rotation: [0, 90, 180, 270].includes(Number(slide.rotation)) ? Number(slide.rotation) : 0,
-    });
-  }
-  const currentIndex = Math.floor(
-    Math.min(
-      Math.max(Number(raw.currentIndex) || 0, 0),
-      Math.max(0, slides.length - 1),
-    ),
-  );
-  return {
-    id: raw.id,
-    title: cleanString(raw.title, LIMITS.title) || "Presentation",
-    status: raw.status,
-    activeView: ["slides", "poll", "hands", "survey"].includes(raw.activeView)
-      ? raw.activeView
-      : "slides",
-    fitMode: raw.fitMode === "page" ? "page" : "width",
-    scroll: Number.isFinite(Number(raw.scroll))
-      ? Math.min(1, Math.max(0, Number(raw.scroll)))
-      : 0,
-    slides,
-    currentIndex,
-    controllerToken:
-      typeof raw.controllerToken === "string" && raw.controllerToken.length >= 24
-        ? raw.controllerToken
-        : crypto.randomBytes(24).toString("base64url"),
-    createdAt: Number(raw.createdAt) || Date.now(),
-    startedAt: Number(raw.startedAt) || null,
-    closedAt: Number(raw.closedAt) || null,
-  };
-}
-
-function normalizeStoredSurvey(raw) {
-  if (!raw || typeof raw !== "object") return null;
-  if (typeof raw.id !== "string" || !raw.id) return null;
-  if (raw.status !== "open" && raw.status !== "closed") return null;
-  if (!Array.isArray(raw.questions) || raw.questions.length === 0) return null;
-  if (raw.questions.length > LIMITS.maxQuestions) return null;
-
-  const title = cleanString(raw.title, LIMITS.title) || "Room Check";
-  const questions = [];
-  const questionIds = new Set();
-  for (const rawQuestion of raw.questions) {
-    const questionText = normalizeQuestion(rawQuestion?.question);
-    if (!questionText) return null;
-    const questionId =
-      typeof rawQuestion?.id === "string" && rawQuestion.id
-        ? rawQuestion.id
-        : crypto.randomUUID();
-    if (questionIds.has(questionId)) return null;
-    questionIds.add(questionId);
-
-    if (!Array.isArray(rawQuestion.options)) return null;
-    const options = [];
-    const optionIds = new Set();
-    for (const rawOption of rawQuestion.options) {
-      const label = cleanString(rawOption?.label, LIMITS.option);
-      const optionId =
-        typeof rawOption?.id === "string" && rawOption.id
-          ? rawOption.id
-          : "o" + (options.length + 1);
-      if (!label || optionIds.has(optionId)) return null;
-      optionIds.add(optionId);
-      options.push({
-        id: optionId,
-        label,
-        color: rawOption.color || OPTION_COLORS[options.length % OPTION_COLORS.length],
-      });
-    }
-    if (options.length < LIMITS.minOptions || options.length > LIMITS.maxOptions) return null;
-    const customOptions = normalizeStoredCustomOptions(rawQuestion.customOptions, options);
-    questions.push({
-      id: questionId,
-      question: questionText,
-      options,
-      customOptions,
-      allowCustom: rawQuestion.allowCustom !== false,
-    });
-  }
-
-  const responses = {};
-  for (const [playerId, response] of Object.entries(raw.responses || {})) {
-    if (!/^[a-zA-Z0-9_-]{16,64}$/.test(playerId) || !response || typeof response !== "object") {
-      continue;
-    }
-    const answers = {};
-    for (const [questionId, optionId] of Object.entries(response.answers || {})) {
-      const question = questions.find((entry) => entry.id === questionId);
-      if (question && allOptions(question).some((option) => option.id === optionId)) {
-        answers[questionId] = optionId;
-      }
-    }
-    if (Object.keys(answers).length > 0) {
-      responses[playerId] = {
-        answers,
-        updatedAt: Number(response.updatedAt) || Date.now(),
-      };
-    }
-  }
-
-  let durationSec = Number(raw.durationSec) || 0;
-  if (durationSec !== 0 && (durationSec < 60 || durationSec > LIMITS.maxSurveyDuration)) {
-    durationSec = 0;
-  }
-  const startedAt = Number(raw.startedAt) || Date.now();
-  let endsAt = Number(raw.endsAt) || null;
-  if (durationSec > 0) {
-    endsAt = endsAt || startedAt + durationSec * 1000;
-  } else {
-    endsAt = null;
-  }
-  const status = raw.status;
-  const closedAt = status === "closed" ? Number(raw.closedAt) || Date.now() : null;
-
-  return {
-    id: raw.id,
-    title,
-    questions,
-    responses,
-    status,
-    durationSec,
-    startedAt,
-    endsAt,
-    closedAt,
-    revealReason: raw.revealReason || null,
-  };
-}
-
 function loadState() {
   if (!fs.existsSync(STATE_FILE)) return;
   try {
@@ -1363,6 +501,9 @@ function loadState() {
         survey.status = "closed";
         survey.closedAt = Date.now();
         survey.revealReason = "timer";
+        if (state.presentation?.status === "live") {
+          state.presentation.activeView = "slides";
+        }
       }
       state.round = null;
       state.session = null;
@@ -1574,18 +715,7 @@ function openRound(details) {
   if (state.survey?.status === "open") {
     throw new HttpError(409, "Finish the current survey first.", "survey_active");
   }
-  if (revealTimer) {
-    clearTimeout(revealTimer);
-    revealTimer = null;
-  }
-  if (tieBreakTimer) {
-    clearTimeout(tieBreakTimer);
-    tieBreakTimer = null;
-  }
-  if (surveyTimer) {
-    clearTimeout(surveyTimer);
-    surveyTimer = null;
-  }
+  clearInteractionTimers();
   state.survey = null;
   state.session = null;
   state.sessionClosedAt = null;
@@ -1599,6 +729,7 @@ function openRound(details) {
   return state.round;
 }
 
+/** @deprecated Legacy multi-question poll sequence; the host UI uses surveys. */
 function startSession(details) {
   if (state.round?.status === "open") {
     throw new HttpError(409, "A round is already open. Finish it before starting another.", "round_active");
@@ -1606,19 +737,8 @@ function startSession(details) {
   if (state.survey?.status === "open") {
     throw new HttpError(409, "Finish the current survey first.", "survey_active");
   }
-  if (tieBreakTimer) {
-    clearTimeout(tieBreakTimer);
-    tieBreakTimer = null;
-  }
+  clearInteractionTimers();
   const startedAt = Date.now();
-  if (revealTimer) {
-    clearTimeout(revealTimer);
-    revealTimer = null;
-  }
-  if (surveyTimer) {
-    clearTimeout(surveyTimer);
-    surveyTimer = null;
-  }
   state.survey = null;
   state.sessionClosedAt = null;
   state.session = {
@@ -1659,18 +779,7 @@ function startSurvey(details) {
   if (state.survey?.status === "open") {
     throw new HttpError(409, "Finish the current survey first.", "survey_active");
   }
-  if (revealTimer) {
-    clearTimeout(revealTimer);
-    revealTimer = null;
-  }
-  if (tieBreakTimer) {
-    clearTimeout(tieBreakTimer);
-    tieBreakTimer = null;
-  }
-  if (surveyTimer) {
-    clearTimeout(surveyTimer);
-    surveyTimer = null;
-  }
+  clearInteractionTimers();
 
   const startedAt = Date.now();
   state.round = null;
@@ -1704,6 +813,9 @@ function closeSurvey(reason = "host") {
   survey.closedAt = Date.now();
   survey.revealReason = reason;
   state.sessionClosedAt = survey.closedAt;
+  if (state.presentation?.status === "live") {
+    state.presentation.activeView = "slides";
+  }
   if (surveyTimer) {
     clearTimeout(surveyTimer);
     surveyTimer = null;
@@ -1749,6 +861,7 @@ function submitSurveyAnswer(playerId, questionId, optionId, customLabel = "") {
   return survey;
 }
 
+/** @deprecated Legacy multi-question poll sequence; the host UI uses surveys. */
 function advanceSession() {
   const session = state.session;
   if (!session) {
@@ -1764,14 +877,7 @@ function advanceSession() {
     throw new HttpError(409, "This is the last question in the session.");
   }
 
-  if (revealTimer) {
-    clearTimeout(revealTimer);
-    revealTimer = null;
-  }
-  if (tieBreakTimer) {
-    clearTimeout(tieBreakTimer);
-    tieBreakTimer = null;
-  }
+  clearInteractionTimers();
   session.index += 1;
   state.round = createRound(session.questions[session.index]);
   armRevealTimer();
@@ -1931,18 +1037,7 @@ function startPresentation() {
   if (state.survey?.status === "open") {
     throw new HttpError(409, "End the current survey before starting the deck.", "survey_active");
   }
-  if (revealTimer) {
-    clearTimeout(revealTimer);
-    revealTimer = null;
-  }
-  if (tieBreakTimer) {
-    clearTimeout(tieBreakTimer);
-    tieBreakTimer = null;
-  }
-  if (surveyTimer) {
-    clearTimeout(surveyTimer);
-    surveyTimer = null;
-  }
+  clearInteractionTimers();
   state.round = null;
   state.survey = null;
   state.session = null;
@@ -1965,23 +1060,14 @@ function controlPresentation(action, index, fitMode, scroll) {
   if (action === "close") {
     presentation.status = "closed";
     presentation.closedAt = Date.now();
+    clearInteractionTimers();
     state.round = null;
     state.survey = null;
     state.session = null;
     state.sessionClosedAt = Date.now();
-    if (revealTimer) {
-      clearTimeout(revealTimer);
-      revealTimer = null;
-    }
-    if (tieBreakTimer) {
-      clearTimeout(tieBreakTimer);
-      tieBreakTimer = null;
-    }
-    if (surveyTimer) {
-      clearTimeout(surveyTimer);
-      surveyTimer = null;
-    }
+    presentation.activeView = "slides";
   } else if (action === "slides") {
+    clearInteractionTimers();
     state.round = null;
     state.survey = null;
     state.session = null;
@@ -2064,22 +1150,11 @@ function discardPresentationDeck() {
   presentation.activeView = "slides";
   presentation.startedAt = null;
   presentation.closedAt = null;
+  clearInteractionTimers();
   state.round = null;
   state.survey = null;
   state.session = null;
   state.sessionClosedAt = null;
-  if (revealTimer) {
-    clearTimeout(revealTimer);
-    revealTimer = null;
-  }
-  if (tieBreakTimer) {
-    clearTimeout(tieBreakTimer);
-    tieBreakTimer = null;
-  }
-  if (surveyTimer) {
-    clearTimeout(surveyTimer);
-    surveyTimer = null;
-  }
   scheduleSave();
   broadcastState();
   return presentation;
@@ -2109,18 +1184,7 @@ function startPresentationInteraction(mode, details) {
   if (state.survey?.status === "open") {
     throw new HttpError(409, "Finish the current survey first.", "survey_active");
   }
-  if (revealTimer) {
-    clearTimeout(revealTimer);
-    revealTimer = null;
-  }
-  if (tieBreakTimer) {
-    clearTimeout(tieBreakTimer);
-    tieBreakTimer = null;
-  }
-  if (surveyTimer) {
-    clearTimeout(surveyTimer);
-    surveyTimer = null;
-  }
+  clearInteractionTimers();
   state.session = null;
   state.survey = null;
   state.sessionClosedAt = null;
@@ -2135,20 +1199,14 @@ function startPresentationInteraction(mode, details) {
 function endPresentationInteraction() {
   const presentation = state.presentation;
   if (!presentation) throw new HttpError(404, "Presentation not found.", "presentation_missing");
-  if (revealTimer) {
-    clearTimeout(revealTimer);
-    revealTimer = null;
-  }
-  if (tieBreakTimer) {
-    clearTimeout(tieBreakTimer);
-    tieBreakTimer = null;
-  }
-  if (surveyTimer) {
-    clearTimeout(surveyTimer);
-    surveyTimer = null;
+  clearInteractionTimers();
+  if (state.survey?.status === "open") {
+    closeSurvey("host");
   }
   state.round = null;
-  state.survey = null;
+  // A closed survey keeps its results on /join; an open one was just closed.
+  // Only an interaction that was already discarded is removed here.
+  if (state.survey && state.survey.status !== "closed") state.survey = null;
   state.session = null;
   if (presentation.status === "live") state.sessionClosedAt = null;
   presentation.activeView = "slides";
@@ -2158,40 +1216,23 @@ function endPresentationInteraction() {
 }
 
 function resetRound() {
-  if (revealTimer) {
-    clearTimeout(revealTimer);
-    revealTimer = null;
-  }
-  if (tieBreakTimer) {
-    clearTimeout(tieBreakTimer);
-    tieBreakTimer = null;
-  }
-  if (surveyTimer) {
-    clearTimeout(surveyTimer);
-    surveyTimer = null;
-  }
+  clearInteractionTimers();
   state.round = null;
   state.survey = null;
   state.session = null;
   state.sessionClosedAt = null;
+  if (state.presentation?.status === "live") state.presentation.activeView = "slides";
   scheduleSave();
   broadcastState();
 }
 
-function endSession() {
-  if (state.survey) {
-    closeSurvey("host");
-    return;
-  }
-  if (revealTimer) {
-    clearTimeout(revealTimer);
-    revealTimer = null;
-  }
-  if (tieBreakTimer) {
-    clearTimeout(tieBreakTimer);
-    tieBreakTimer = null;
-  }
+function endRoomSession() {
+  // End the audience room regardless of what is open. An open survey is
+  // closed first so its timer cannot fire after the room is gone.
+  if (state.survey?.status === "open") closeSurvey("host");
+  clearInteractionTimers();
   state.round = null;
+  state.survey = null;
   state.session = null;
   if (state.presentation?.status === "live") state.presentation.activeView = "slides";
   state.sessionClosedAt = Date.now();
@@ -2199,12 +1240,14 @@ function endSession() {
   broadcastState();
 }
 
-class HttpError extends Error {
-  constructor(status, message, code = "") {
-    super(message);
-    this.status = status;
-    if (code) this.code = code;
+function endSession() {
+  // Backward-compatible "finish survey" behavior: an open survey closes and
+  // keeps its results on /join. Explicit End session uses endRoomSession().
+  if (state.survey?.status === "open") {
+    closeSurvey("host");
+    return;
   }
+  endRoomSession();
 }
 
 function parseCookies(req) {
@@ -2271,11 +1314,9 @@ function clearHostCookie(req, res) {
 
 function requestIsSecure(req) {
   if (req.secure) return true;
-  try {
-    if (PUBLIC_URL && new URL(PUBLIC_URL).protocol === "https:") return true;
-  } catch {
-    // Fall through to header checks.
-  }
+  // Only trust forwarding headers from a loopback proxy. PUBLIC_URL alone is
+  // not proof that this particular request arrived over HTTPS; trusting it
+  // would set a Secure cookie on a browser that opened the LAN URL over HTTP.
   if (!directPeerIsLoopback(req)) return false;
   const forwarded = String(req.headers["x-forwarded-proto"] || "")
     .split(",")[0]
@@ -2434,6 +1475,15 @@ async function verifyPassword(password) {
   }
 }
 
+async function revokeHostSessions() {
+  if (!authRecord) return;
+  authRecord = {
+    ...authRecord,
+    sessionId: crypto.randomBytes(18).toString("base64url"),
+  };
+  await saveAuthRecord(authRecord);
+}
+
 async function saveAuthRecord(record) {
   const temp = AUTH_FILE + ".tmp";
   await fs.promises.writeFile(temp, JSON.stringify(record, null, 2) + "\n", { mode: 0o600 });
@@ -2552,134 +1602,23 @@ function requireController(req, res, next) {
   next();
 }
 
-function parseVersionParts(value) {
-  return String(value || "")
-    .replace(/^v/i, "")
-    .split(/[.+-]/)
-    .slice(0, 3)
-    .map((part) => {
-      const number = Number.parseInt(part, 10);
-      return Number.isFinite(number) ? number : 0;
-    });
-}
-
-function compareVersions(left, right) {
-  const a = parseVersionParts(left);
-  const b = parseVersionParts(right);
-  for (let index = 0; index < 3; index += 1) {
-    if (a[index] > b[index]) return 1;
-    if (a[index] < b[index]) return -1;
-  }
-  return 0;
-}
-
-function updateInstallMode() {
-  return fs.existsSync(path.join(__dirname, ".git")) ? "git" : "archive";
-}
-
-async function getUpdateStatus({ force = false } = {}) {
-  const now = Date.now();
-  const base = {
-    currentVersion: CURRENT_VERSION,
-    installMode: updateInstallMode(),
-    updateAvailable: false,
-    latestVersion: null,
-    releaseName: null,
-    releaseUrl: null,
-    releaseNotes: null,
-    publishedAt: null,
-    checkedAt: updateCacheAt || null,
-    error: null,
-    disabled: !UPDATE_CHECK_ENABLED,
-  };
-
-  if (!UPDATE_CHECK_ENABLED) {
-    return { ...base, error: "Update checks are disabled." };
-  }
-
-  try {
-    const updateUrl = new URL(UPDATE_API_URL);
-    if (updateUrl.protocol !== "https:") {
-      throw new Error("UPDATE_API_URL must be an https:// URL.");
-    }
-  } catch (error) {
-    const failed = {
-      ...base,
-      checkedAt: Date.now(),
-      error: error?.message || "UPDATE_API_URL is not a valid URL.",
-    };
-    updateCache = failed;
-    updateCacheAt = Date.now();
-    return failed;
-  }
-
-  const cacheAge = updateCacheAt ? now - updateCacheAt : Infinity;
-  const cacheLimit = updateCache?.error ? UPDATE_ERROR_CACHE_MS : UPDATE_CACHE_MS;
-  if (!force && updateCache && cacheAge < cacheLimit) {
-    return updateCache;
-  }
-  if (force && updateCache && now - updateLastForceAt < UPDATE_FORCE_COOLDOWN_MS) {
-    return updateCache;
-  }
-  if (updateCheckPromise) return updateCheckPromise;
-
-  if (force) updateLastForceAt = now;
-  updateCheckPromise = (async () => {
-    try {
-      const response = await fetch(UPDATE_API_URL, {
-        headers: {
-          Accept: "application/vnd.github+json",
-          "User-Agent": "room-check-update-check",
-        },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!response.ok) {
-        throw new Error(`GitHub returned ${response.status}. Try again later.`);
-      }
-      const release = await response.json();
-      const latestVersion = String(release.tag_name || release.name || "").replace(/^v/i, "");
-      if (!/^\d+\.\d+\.\d+/.test(latestVersion)) {
-        throw new Error("The latest release does not have a valid version tag.");
-      }
-      const update = {
-        ...base,
-        latestVersion,
-        updateAvailable: compareVersions(latestVersion, CURRENT_VERSION) > 0,
-        releaseName: cleanString(release.name, 120) || `v${latestVersion}`,
-        releaseUrl: /^https:\/\/github\.com\//i.test(String(release.html_url || ""))
-          ? release.html_url
-          : `https://github.com/${UPDATE_REPO}/releases/tag/v${latestVersion}`,
-        releaseNotes: typeof release.body === "string" ? release.body.slice(0, 8000) : "",
-        publishedAt: release.published_at || null,
-        checkedAt: Date.now(),
-        error: null,
-      };
-      updateCache = update;
-      updateCacheAt = Date.now();
-      return update;
-    } catch (error) {
-      const failed = {
-        ...base,
-        checkedAt: Date.now(),
-        error: error?.message || "Could not check for updates.",
-      };
-      updateCache = failed;
-      updateCacheAt = Date.now();
-      return failed;
-    } finally {
-      updateCheckPromise = null;
-    }
-  })();
-
-  return updateCheckPromise;
-}
-
 function logoPath(ext) {
   return path.join(DATA_DIR, `theme-logo.${ext}`);
 }
 
 function removeLogoFiles() {
   for (const ext of new Set(Object.values(THEME_LOGO_TYPES))) {
+    try {
+      fs.unlinkSync(logoPath(ext));
+    } catch {
+      // Nothing to remove.
+    }
+  }
+}
+
+function removeOtherLogoFiles(keepExt) {
+  for (const ext of new Set(Object.values(THEME_LOGO_TYPES))) {
+    if (ext === keepExt) continue;
     try {
       fs.unlinkSync(logoPath(ext));
     } catch {
@@ -2763,6 +1702,20 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: "256kb" }));
 
+// Every JSON response that carries live state also carries the revision that
+// produced it. Clients already pass `rev` into their stale-state guards; this
+// keeps action responses from bypassing them.
+app.use((req, res, next) => {
+  const sendJson = res.json.bind(res);
+  res.json = (body) => {
+    if (body && typeof body === "object" && body.state && body.rev === undefined) {
+      body = { rev: stateRev, ...body };
+    }
+    return sendJson(body);
+  };
+  next();
+});
+
 app.use(
   express.static(PUBLIC_DIR, {
     index: false,
@@ -2778,154 +1731,11 @@ app.use(
 
 app.use(
   "/vendor/pdfjs",
-  express.static(path.join(__dirname, "node_modules", "pdfjs-dist", "build"), {
+  express.static(path.join(ROOT, "node_modules", "pdfjs-dist", "build"), {
     index: false,
     maxAge: "1h",
   }),
 );
-
-app.get("/", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  if (!isHostAuthed(req)) return res.redirect(302, "/interactions?next=/");
-  res.sendFile(path.join(PUBLIC_DIR, "landing.html"));
-});
-
-app.get("/present", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Robots-Tag", "noindex, nofollow");
-  res.sendFile(path.join(PUBLIC_DIR, "present.html"));
-});
-
-app.get("/controller", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Robots-Tag", "noindex, nofollow");
-  res.sendFile(path.join(PUBLIC_DIR, "controller.html"));
-});
-
-app.get("/share", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Robots-Tag", "noindex, nofollow");
-  res.sendFile(path.join(PUBLIC_DIR, "share.html"));
-});
-
-app.get("/thanks", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Robots-Tag", "noindex, nofollow");
-  res.sendFile(path.join(PUBLIC_DIR, "thanks.html"));
-});
-
-app.get("/thanks-host", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Robots-Tag", "noindex, nofollow");
-  res.sendFile(path.join(PUBLIC_DIR, "thanks-host.html"));
-});
-
-app.get("/join", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.sendFile(path.join(PUBLIC_DIR, "player.html"));
-});
-
-app.get("/host", (req, res) => {
-  const query = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
-  res.redirect(302, `/interactions${query}`);
-});
-
-app.get("/interactions", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Robots-Tag", "noindex, nofollow");
-  res.sendFile(path.join(PUBLIC_DIR, "interactions.html"));
-});
-
-app.get("/updates", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.sendFile(path.join(PUBLIC_DIR, "updates.html"));
-});
-
-app.get("/healthz", (req, res) => {
-  res.json({ ok: true, round: state.round?.status || "idle" });
-});
-
-app.get("/api/config", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.json({
-    joinUrl: JOIN_URL,
-    publicUrl: IS_PUBLIC,
-    title: "Room Check",
-    limits: LIMITS,
-  });
-});
-
-app.get("/api/state", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  const playerId = typeof req.query.playerId === "string" ? req.query.playerId : "";
-  const validPlayer = /^[a-zA-Z0-9_-]{16,64}$/.test(playerId) ? playerId : "";
-  res.json({
-    rev: stateRev,
-    state: publicState(),
-    you: personalState(state.round, validPlayer, state.survey),
-  });
-});
-
-app.get("/api/update", async (req, res, next) => {
-  try {
-    const update = await getUpdateStatus({ force: req.query.force === "1" });
-    res.setHeader("Cache-Control", "no-store");
-    res.json({ update });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.get("/api/theme", (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.json({ theme: state.theme });
-});
-
-app.get("/api/theme/logo", (req, res) => {
-  const logo = state.theme?.logo;
-  if (!logo) return res.status(404).end();
-  const ext = THEME_LOGO_TYPES[logo.type];
-  if (!ext) return res.status(404).end();
-  try {
-    const buffer = fs.readFileSync(logoPath(ext));
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Type", logo.type);
-    if (logo.type === "image/svg+xml") {
-      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox;");
-    }
-    res.send(buffer);
-  } catch {
-    res.status(404).end();
-  }
-});
-
-app.get("/api/qr", async (req, res, next) => {
-  try {
-    const ip = req.ip || req.socket.remoteAddress || "unknown";
-    if (!qrAllowed(ip)) {
-      throw new HttpError(429, "Too many QR requests. Wait a minute and try again.");
-    }
-    const data = typeof req.query.data === "string" ? req.query.data.trim() : "";
-    if (!data || data.length > 500 || !/^https?:\/\//i.test(data)) {
-      throw new HttpError(400, "A valid http or https link is required for the QR code.");
-    }
-    const svg = await QRCode.toString(data, {
-      type: "svg",
-      errorCorrectionLevel: "M",
-      margin: 1,
-      color: {
-        dark: "#101210",
-        light: "#ffffff",
-      },
-    });
-    res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=300");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
-    res.send(svg);
-  } catch (error) {
-    next(error);
-  }
-});
 
 app.get("/api/host/me", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
@@ -3021,10 +1831,15 @@ function closeHostSockets() {
   }
 }
 
-app.post("/api/host/logout", requireHost, (req, res) => {
-  clearHostCookie(req, res);
-  closeHostSockets();
-  res.json({ ok: true });
+app.post("/api/host/logout", requireHost, async (req, res, next) => {
+  try {
+    await revokeHostSessions();
+    clearHostCookie(req, res);
+    closeHostSockets();
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.get("/api/host/state", requireHost, (req, res) => {
@@ -3034,324 +1849,6 @@ app.get("/api/host/state", requireHost, (req, res) => {
     state: publicState({ includeCounts: true, includeSlides: true }),
     presentationToken: state.presentation?.controllerToken || null,
   });
-});
-
-app.get("/api/controller/state", requireController, (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  const slideToken = String(req.headers["x-controller-token"] || req.query?.token || "");
-  res.json({
-    rev: stateRev,
-    state: publicState({ includeSlides: true, slideToken }),
-  });
-});
-
-app.get("/api/presentation/slide/:id", requireController, (req, res) => {
-  const presentation = state.presentation;
-  if (!presentation) return res.status(404).end();
-  const slide = presentation.slides.find((entry) => entry.id === req.params.id);
-  if (!slide) return res.status(404).end();
-  const file = presentationSlidePath(presentation.id, slide.id, slide.ext);
-  if (!fs.existsSync(file)) {
-    console.error("Presentation slide missing", {
-      presentationId: presentation.id,
-      slideId: slide.id,
-      ext: slide.ext,
-      file,
-    });
-    return res.status(404).end();
-  }
-  try {
-    res.setHeader("Cache-Control", "private, max-age=300");
-    res.type(slide.type || "image/png");
-    res.sendFile(file, (error) => {
-      if (error && !res.headersSent) {
-        console.error("Could not read presentation slide", {
-          file,
-          message: error.message,
-        });
-        res.status(404).end();
-      }
-    });
-  } catch (error) {
-    console.error("Could not read presentation slide", {
-      file,
-      message: error.message,
-    });
-    res.status(404).end();
-  }
-});
-
-app.get("/api/host/presentation/state", requireHost, (req, res) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.json({
-    presentation: publicPresentation(state.presentation),
-    token: state.presentation?.controllerToken || null,
-  });
-});
-
-app.post("/api/host/presentation/reopen", requireHost, (req, res, next) => {
-  try {
-    const presentation = state.presentation;
-    if (!presentation) throw new HttpError(404, "Presentation not found.", "presentation_missing");
-    if (presentation.status === "live") {
-      throw new HttpError(409, "End the live presentation before editing the deck.");
-    }
-    presentation.status = "ready";
-    presentation.closedAt = null;
-    presentation.activeView = "slides";
-    scheduleSave();
-    broadcastState();
-    res.json({
-      presentation: publicPresentation(presentation),
-      token: presentation.controllerToken,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/host/presentation/title", requireHost, (req, res, next) => {
-  try {
-    if (!state.presentation) throw new HttpError(404, "Presentation not found.", "presentation_missing");
-    if (state.presentation.status !== "ready") {
-      throw new HttpError(409, "The title can only be changed before the presentation starts.");
-    }
-    state.presentation.title = cleanString(req.body?.title, LIMITS.title) || "Presentation";
-    scheduleSave();
-    broadcastState();
-    res.json({
-      presentation: publicPresentation(state.presentation),
-      token: state.presentation.controllerToken,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/host/presentation/create", requireHost, (req, res, next) => {
-  try {
-    const presentation = createPresentation(req.body?.title);
-    res.status(201).json({
-      presentation: publicPresentation(presentation),
-      token: presentation.controllerToken,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post(
-  "/api/host/presentation/slides",
-  requireHost,
-  express.raw({
-    type: ["image/png", "image/jpeg", "image/webp"],
-    limit: "25mb",
-  }),
-  (req, res, next) => {
-    try {
-      let name = "";
-      try {
-        name = decodeURIComponent(String(req.headers["x-slide-name"] || ""));
-      } catch {
-        name = String(req.headers["x-slide-name"] || "");
-      }
-      const presentation = addPresentationSlide(req.body, req.headers["content-type"], name);
-      res.status(201).json({
-        presentation: publicPresentation(presentation),
-        token: presentation.controllerToken,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-app.delete("/api/host/presentation/slides/:id", requireHost, (req, res, next) => {
-  try {
-    const presentation = deletePresentationSlide(req.params.id);
-    res.json({
-      presentation: publicPresentation(presentation),
-      token: presentation.controllerToken,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/host/presentation/start", requireHost, (req, res, next) => {
-  try {
-    const presentation = startPresentation();
-    res.json({
-      presentation: publicPresentation(presentation),
-      token: presentation.controllerToken,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/host/presentation/token", requireHost, (req, res, next) => {
-  try {
-    if (!state.presentation) throw new HttpError(404, "Presentation not found.", "presentation_missing");
-    state.presentation.controllerToken = crypto.randomBytes(24).toString("base64url");
-    scheduleSave();
-    broadcastState();
-    res.json({
-      presentation: publicPresentation(state.presentation),
-      token: state.presentation.controllerToken,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/host/presentation/close", requireHost, (req, res, next) => {
-  try {
-    if (!state.presentation) throw new HttpError(404, "Presentation not found.", "presentation_missing");
-    if (state.presentation.status === "live") controlPresentation("close");
-    res.json({
-      presentation: publicPresentation(state.presentation),
-      token: state.presentation?.controllerToken || null,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.delete("/api/host/presentation", requireHost, (req, res, next) => {
-  try {
-    const presentation = discardPresentationDeck();
-    res.json({
-      ok: true,
-      presentation: publicPresentation(presentation),
-      token: presentation.controllerToken,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/presentation/interaction", requireController, (req, res, next) => {
-  try {
-    const mode = req.body?.mode === "hands" ? "hands" : "poll";
-    const details = validateRoundInput({
-      mode,
-      title: req.body?.title,
-      question: req.body?.question,
-      options: req.body?.options,
-      durationSec: req.body?.durationSec,
-      spinOnTie: req.body?.spinOnTie,
-      allowCustom: req.body?.allowCustom,
-    });
-    const round = startPresentationInteraction(mode, details);
-    res.json({ ok: true, roundId: round.id, state: publicState() });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/presentation/interaction/reveal", requireController, (req, res) => {
-  const revealed = revealRound("host");
-  if (!revealed) {
-    return res.status(409).json({ error: "There is no open poll to reveal.", code: "no_open_round" });
-  }
-  res.json({ ok: true, state: publicState() });
-});
-
-app.post("/api/presentation/interaction/tiebreak", requireController, (req, res, next) => {
-  try {
-    const round = state.round;
-    if (!round || round.status !== "revealed" || round.mode !== "poll") {
-      throw new HttpError(409, "Reveal the poll before spinning the wheel.");
-    }
-    if (!round.spinOnTie) {
-      throw new HttpError(409, "The tie-breaker wheel is not enabled for this poll.");
-    }
-    const results = buildResults(round);
-    if (results.winners.length < 2) {
-      throw new HttpError(409, "This poll is not tied.");
-    }
-    if (round.tieBreak) {
-      throw new HttpError(409, "The tie-breaker has already been used for this round.");
-    }
-    const winnerOptionId = results.winners[crypto.randomInt(results.winners.length)];
-    const now = Date.now();
-    round.tieBreak = {
-      status: "spinning",
-      pool: [...results.winners],
-      winnerOptionId,
-      startedAt: now,
-      endsAt: now + TIEBREAK_MS,
-      completedAt: null,
-    };
-    armTieBreakTimer();
-    scheduleSave();
-    broadcastState();
-    res.json({
-      ok: true,
-      endsAt: round.tieBreak.endsAt,
-      poolSize: round.tieBreak.pool.length,
-      state: publicState(),
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/presentation/interaction/close-hands", requireController, (req, res) => {
-  const round = state.round;
-  if (!round || round.mode !== "hands") {
-    return res.status(409).json({ error: "There is no live-hands round open.", code: "no_hands_round" });
-  }
-  if (round.status === "open") {
-    round.status = "closed";
-    round.closedAt = Date.now();
-    scheduleSave();
-    broadcastState();
-  }
-  res.json({ ok: true, state: publicState() });
-});
-
-app.post("/api/presentation/interaction/end", requireController, (req, res, next) => {
-  try {
-    const presentation = endPresentationInteraction();
-    res.json({ ok: true, presentation: publicPresentation(presentation), state: publicState() });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/presentation/end", requireController, (req, res, next) => {
-  try {
-    if (!state.presentation) throw new HttpError(404, "Presentation not found.", "presentation_missing");
-    if (state.presentation.status === "live") controlPresentation("close");
-    const slideToken = String(req.headers["x-controller-token"] || req.query?.token || "");
-    res.json({
-      ok: true,
-      presentation: publicPresentation(state.presentation, { slideToken }),
-      state: publicState(),
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/presentation/control", requireController, (req, res, next) => {
-  try {
-    const presentation = controlPresentation(
-      req.body?.action,
-      req.body?.index,
-      req.body?.fitMode,
-      req.body?.scroll,
-    );
-    const slideToken = String(req.headers["x-controller-token"] || req.query?.token || "");
-    res.json({
-      rev: stateRev,
-      presentation: publicPresentation(presentation, { slideToken }),
-    });
-  } catch (error) {
-    next(error);
-  }
 });
 
 app.get("/api/host/palettes", requireHost, (req, res) => {
@@ -3420,13 +1917,18 @@ app.post(
     try {
       const mime = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
       const logo = identifyLogo(req.body, mime);
-      removeLogoFiles();
-      fs.writeFileSync(logoPath(logo.ext), logo.buffer, { mode: 0o600 });
+      const target = logoPath(logo.ext);
+      const temp = `${target}.tmp`;
+      fs.writeFileSync(temp, logo.buffer, { mode: 0o600 });
       try {
-        fs.chmodSync(logoPath(logo.ext), 0o600);
+        fs.chmodSync(temp, 0o600);
       } catch {
         // Some filesystems do not support chmod.
       }
+      fsyncFileSync(temp);
+      fs.renameSync(temp, target);
+      removeOtherLogoFiles(logo.ext);
+      fsyncDirectorySync(DATA_DIR);
       state.theme = normalizeTheme({
         ...state.theme,
         logo: { version: Date.now(), type: logo.type },
@@ -3448,240 +1950,40 @@ app.delete("/api/host/theme/logo", requireHost, (req, res) => {
   res.json({ ok: true, theme: state.theme, state: publicState() });
 });
 
-app.post("/api/host/survey/start", requireHost, (req, res, next) => {
-  try {
-    const details = validateSurveyInput(req.body);
-    const survey = startSurvey(details);
-    res.json({ ok: true, surveyId: survey.id, state: publicState({ includeCounts: true }) });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/survey/answer", (req, res, next) => {
-  try {
-    const playerId = typeof req.body?.playerId === "string" ? req.body.playerId : "";
-    if (!/^[a-zA-Z0-9_-]{16,64}$/.test(playerId)) {
-      throw new HttpError(400, "This browser could not be identified. Reload and try again.");
-    }
-    if (!voteAllowed(clientIp(req), playerId)) {
-      throw new HttpError(429, "Too many requests. Slow down and try again.");
-    }
-    const questionId = typeof req.body?.questionId === "string" ? req.body.questionId : "";
-    const optionId = typeof req.body?.optionId === "string" ? req.body.optionId : "";
-    const customLabel = typeof req.body?.customLabel === "string" ? req.body.customLabel : "";
-    const survey = submitSurveyAnswer(playerId, questionId, optionId, customLabel);
-    res.json({
-      ok: true,
-      state: publicState(),
-      you: personalState(null, playerId, survey),
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/host/session/start", requireHost, (req, res, next) => {
-  try {
-    const details = validateSessionInput(req.body);
-    const round = startSession(details);
-    res.json({ ok: true, roundId: round.id, state: publicState({ includeCounts: true }) });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/host/session/next", requireHost, (req, res, next) => {
-  try {
-    const round = advanceSession();
-    res.json({ ok: true, roundId: round.id, state: publicState({ includeCounts: true }) });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/host/open", requireHost, (req, res, next) => {
-  try {
-    const details = validateRoundInput(req.body);
-    const round = openRound(details);
-    res.json({ ok: true, roundId: round.id, state: publicState({ includeCounts: true }) });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/host/reveal", requireHost, (req, res) => {
-  const wasRevealed = state.round?.status === "revealed";
-  const revealed = revealRound("host");
-  if (!revealed && !wasRevealed) {
-    return res.status(409).json({ error: "There is no open round to reveal.", code: "no_open_round" });
-  }
-  res.json({ ok: true, state: publicState({ includeCounts: true }) });
-});
-
-app.post("/api/host/tiebreak/spin", requireHost, (req, res, next) => {
-  try {
-    const round = state.round;
-    if (!round || round.status !== "revealed" || round.mode !== "poll") {
-      throw new HttpError(409, "Reveal the poll before spinning the wheel.");
-    }
-    if (!round.spinOnTie) {
-      throw new HttpError(409, "The tie-breaker wheel is not enabled for this poll.");
-    }
-
-    const results = buildResults(round);
-    if (results.winners.length < 2) {
-      throw new HttpError(409, "This poll is not tied.");
-    }
-    if (round.tieBreak) {
-      throw new HttpError(409, "The tie-breaker has already been used for this round.");
-    }
-
-    const winnerOptionId = results.winners[crypto.randomInt(results.winners.length)];
-    const now = Date.now();
-    round.tieBreak = {
-      status: "spinning",
-      pool: [...results.winners],
-      winnerOptionId,
-      startedAt: now,
-      endsAt: now + TIEBREAK_MS,
-      completedAt: null,
-    };
-    armTieBreakTimer();
-    scheduleSave();
-    broadcastState();
-
-    res.json({
-      ok: true,
-      winnerOptionId,
-      endsAt: round.tieBreak.endsAt,
-      state: publicState({ includeCounts: true }),
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/host/reset", requireHost, (req, res) => {
-  resetRound();
-  res.json({ ok: true, state: publicState({ includeCounts: true }) });
-});
-
-app.post("/api/host/end", requireHost, (req, res) => {
-  endSession();
-  res.json({ ok: true, state: publicState({ includeCounts: true }) });
-});
-
-app.post("/api/host/hands/close", requireHost, (req, res) => {
-  const round = state.round;
-  if (!round || round.mode !== "hands") {
-    return res.status(409).json({ error: "There is no live-hands round open.", code: "no_hands_round" });
-  }
-  if (round.status === "open") {
-    round.status = "closed";
-    round.closedAt = Date.now();
-    scheduleSave();
-    broadcastState();
-  }
-  res.json({ ok: true, state: publicState({ includeCounts: true }) });
-});
-
-app.post("/api/hands", (req, res, next) => {
-  try {
-    const round = state.round;
-    if (!round || round.mode !== "hands") {
-      throw new HttpError(409, "There is no live-hands round open.", "no_hands_round");
-    }
-    if (round.status !== "open") {
-      throw new HttpError(409, "The host has closed the hands.");
-    }
-
-    const playerId = typeof req.body?.playerId === "string" ? req.body.playerId : "";
-    if (!/^[a-zA-Z0-9_-]{16,64}$/.test(playerId)) {
-      throw new HttpError(400, "This browser could not be identified. Reload and try again.");
-    }
-    if (!voteAllowed(clientIp(req), playerId)) {
-      throw new HttpError(429, "Too many requests. Slow down and try again.");
-    }
-
-    const raised = req.body?.raised === true;
-    if (
-      raised &&
-      !Object.prototype.hasOwnProperty.call(round.hands, playerId) &&
-      Object.keys(round.hands).length >= LIMITS.maxSurveyRespondents
-    ) {
-      throw new HttpError(429, "Too many hands are up. The host can close and reopen the round.");
-    }
-    const currentlyRaised = Object.prototype.hasOwnProperty.call(round.hands, playerId);
-    if (raised && !currentlyRaised) {
-      round.hands[playerId] = { raisedAt: Date.now() };
-      scheduleSave();
-      broadcastState();
-    } else if (!raised && currentlyRaised) {
-      delete round.hands[playerId];
-      scheduleSave();
-      broadcastState();
-    }
-
-    res.json({
-      ok: true,
-      state: publicState(),
-      you: personalState(round, playerId),
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post("/api/vote", (req, res, next) => {
-  try {
-    const round = state.round;
-    if (!round || round.status !== "open") {
-      throw new HttpError(409, "Voting is closed.", "voting_closed");
-    }
-    if (round.mode !== "poll") {
-      throw new HttpError(409, "This round does not use votes.");
-    }
-    if (round.endsAt && Date.now() >= round.endsAt) {
-      revealRound("timer");
-      throw new HttpError(409, "Time is up. The results are being revealed.");
-    }
-
-    const playerId = typeof req.body?.playerId === "string" ? req.body.playerId : "";
-    if (!/^[a-zA-Z0-9_-]{16,64}$/.test(playerId)) {
-      throw new HttpError(400, "This browser could not be identified. Reload and try again.");
-    }
-    if (!voteAllowed(clientIp(req), playerId)) {
-      throw new HttpError(429, "Too many requests. Slow down and try again.");
-    }
-
-    let optionId = typeof req.body?.optionId === "string" ? req.body.optionId : "";
-    const customLabel = typeof req.body?.customLabel === "string" ? req.body.customLabel : "";
-    if (customLabel.trim()) {
-      if (round.allowCustom === false) {
-        throw new HttpError(403, "Write-in answers are turned off for this poll.");
-      }
-      optionId = resolveCustomOption(round, playerId, customLabel).id;
-    } else if (!allOptions(round).some((option) => option.id === optionId)) {
-      throw new HttpError(400, "Pick one of the answers on screen.");
-    }
-
-    const updated = Object.prototype.hasOwnProperty.call(round.votes, playerId);
-    if (!updated && Object.keys(round.votes).length >= LIMITS.maxSurveyRespondents) {
-      throw new HttpError(429, "Too many votes have been cast. The host can reset and reopen the poll.");
-    }
-    round.votes[playerId] = { optionId, at: Date.now() };
-    scheduleSave();
-    broadcastState();
-    res.json({
-      ok: true,
-      updated,
-      state: publicState(),
-      you: personalState(round, playerId),
-    });
-  } catch (error) {
-    next(error);
-  }
+registerRoutes(app, {
+  state,
+  isHostAuthed,
+  requireHost,
+  requireController,
+  controllerAuthorized,
+  publicState,
+  getStateRev: () => stateRev,
+  qrAllowed,
+  logoPath,
+  presentationSlidePath,
+  createPresentation,
+  addPresentationSlide,
+  deletePresentationSlide,
+  startPresentation,
+  controlPresentation,
+  discardPresentationDeck,
+  openRound,
+  revealRound,
+  startSurvey,
+  startSession,
+  advanceSession,
+  startPresentationInteraction,
+  endPresentationInteraction,
+  endRoomSession,
+  endSession,
+  resetRound,
+  closeSurvey,
+  submitSurveyAnswer,
+  voteAllowed,
+  clientIp,
+  armTieBreakTimer,
+  scheduleSave,
+  broadcastState,
 });
 
 app.use((req, res) => {
@@ -3840,7 +2142,7 @@ server.listen(PORT, HOST_BIND, () => {
   console.log("");
 });
 
-function shutdown() {
+function shutdown(code = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   clearInterval(heartbeat);
@@ -3860,18 +2162,28 @@ function shutdown() {
           // Ignore already-closed sockets.
         }
       }
-      server.close(() => process.exit(0));
-      setTimeout(() => process.exit(0), 1500).unref();
+      server.close(() => process.exit(code));
+      setTimeout(() => process.exit(code), 1500).unref();
     });
 }
 
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+process.on("SIGINT", () => shutdown(0));
+process.on("SIGTERM", () => shutdown(0));
+
+function fatal(error, label) {
+  console.error(label, error);
+  try {
+    persistStateSync();
+  } catch {
+    // Best effort before exit.
+  }
+  shutdown(1);
+}
 
 process.on("unhandledRejection", (error) => {
-  console.error("Unhandled rejection:", error);
+  fatal(error, "Unhandled rejection:");
 });
 
 process.on("uncaughtException", (error) => {
-  console.error("Uncaught exception:", error);
+  fatal(error, "Uncaught exception:");
 });

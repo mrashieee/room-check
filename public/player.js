@@ -118,7 +118,6 @@ let clockTimer = null;
 let offlineTimer = null;
 let pollTimer = null;
 let pollBusy = false;
-let lastStateNow = 0;
 let connection = null;
 
 const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
@@ -130,6 +129,11 @@ function showScreen(name) {
   }
   currentScreen = name;
   document.body.dataset.screen = name;
+  const heading = screens[name]?.querySelector("h1");
+  if (heading) {
+    heading.setAttribute("tabindex", "-1");
+    heading.focus({ preventScroll: true });
+  }
   return true;
 }
 
@@ -507,7 +511,7 @@ async function saveSurveyAnswer(questionId, optionId) {
       surveyIndex += 1;
     }
     surveyBusy = false;
-    handleState(result.state, result.you, result.rev);
+    handleState(result.state, result.you, result.rev, { force: true });
     surveySaveStatus.textContent = "Saved.";
   } catch (error) {
     surveyBusy = false;
@@ -810,6 +814,10 @@ function renderHands(round) {
   }
 }
 
+function isRoomEnded(state) {
+  return state?.phase ? state.phase === "ended" : Boolean(state?.closed);
+}
+
 function renderScreen() {
   const survey = currentState?.survey;
   if (survey) {
@@ -834,7 +842,7 @@ function renderScreen() {
     return;
   }
   if (!round) {
-    if (currentState?.closed) {
+    if (isRoomEnded(currentState)) {
       location.href = "/thanks";
     } else {
       renderWaiting();
@@ -861,13 +869,12 @@ function renderScreen() {
 
 let lastStateRev = 0;
 
-function handleState(state, you, rev = 0) {
+function handleState(state, you, rev = 0, { force = false } = {}) {
   const incomingRev = Number(rev) || 0;
-  if (incomingRev && incomingRev <= lastStateRev) return;
+  if (incomingRev && incomingRev < lastStateRev) return;
+  if (incomingRev && incomingRev === lastStateRev && !force) return;
   if (incomingRev) lastStateRev = incomingRev;
   applyTheme(state?.theme);
-  const incomingNow = Number(state?.now) || 0;
-  lastStateNow = Math.max(lastStateNow, incomingNow);
   if (connection) connection.syncServerTime(state);
 
   const previousRoundId = currentRoundId;
@@ -876,7 +883,7 @@ function handleState(state, you, rev = 0) {
   currentRoundId = state.round?.id || null;
   currentSurveyId = state.survey?.id || null;
 
-  if (state.closed && !state.survey?.results?.length) {
+  if (isRoomEnded(state) && !state.survey?.results?.length) {
     location.href = "/thanks";
     return;
   }
@@ -1043,7 +1050,9 @@ handsToggle.addEventListener("click", async () => {
     myHandRaised = Boolean(result.you?.raised);
     handsBusy = false;
     if (navigator.vibrate) navigator.vibrate(raised ? [12, 30, 16] : 10);
-    handleState(result.state, result.you, result.rev);
+    handleState(result.state, result.you, result.rev, { force: true });
+    const currentRound = currentState?.round;
+    if (currentRound?.id === round.id) renderHands(currentRound);
   } catch (error) {
     handsBusy = false;
     renderHands(round);
@@ -1073,7 +1082,7 @@ async function submitSurveyWriteIn() {
       : {};
     surveyWriteInInput.value = "";
     surveyBusy = false;
-    handleState(result.state, result.you, result.rev);
+    handleState(result.state, result.you, result.rev, { force: true });
   } catch (error) {
     surveyBusy = false;
     const message = error?.message || "Could not add that answer.";
@@ -1164,7 +1173,7 @@ async function submitVoteWriteIn() {
     voteWriteInInput.value = "";
     changingVote = false;
     voteWasUpdated = Boolean(result.updated);
-    handleState(result.state, result.you, result.rev);
+    handleState(result.state, result.you, result.rev, { force: true });
   } catch (error) {
     voteWriteInNote.textContent = error?.message || "Could not add that option.";
   } finally {
@@ -1209,7 +1218,7 @@ voteForm.addEventListener("submit", async (event) => {
     changingVote = false;
     voteWasUpdated = Boolean(result.updated);
     if (navigator.vibrate) navigator.vibrate([12, 40, 18]);
-    handleState(result.state, result.you, result.rev);
+    handleState(result.state, result.you, result.rev, { force: true });
     if (currentScreen === "vote") renderScreen();
   } catch (error) {
     submitting = false;

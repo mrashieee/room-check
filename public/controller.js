@@ -211,7 +211,8 @@ function render() {
   }
 
   setState("Live");
-  if (survey) {
+  const surveyOnScreen = survey && (survey.status === "open" || presentation.activeView === "survey");
+  if (surveyOnScreen) {
     clearRoundTimer();
     renderSurveyInteraction();
     return;
@@ -357,13 +358,17 @@ function renderSlideList(currentIndex) {
 
 function renderSurveyInteraction() {
   interaction.hidden = false;
-  interactionKind.textContent = survey.status === "closed" ? "Survey closed" : "Survey live";
+  const closed = survey.status === "closed";
+  interactionKind.textContent = closed ? "Survey closed" : "Survey live";
   interactionQuestion.textContent = survey.title || "Survey";
   interactionCount.textContent = `${survey.questions?.length || 0} ${(survey.questions?.length || 0) === 1 ? "question" : "questions"}`;
   interactionResults.replaceChildren();
   interactionAction.hidden = true;
   interactionBack.hidden = false;
   interactionBack.textContent = "Back to slides";
+  note.textContent = closed
+    ? "Survey closed. Results are on the audience screens."
+    : "The host console shows live response counts.";
 }
 
 function renderInteraction() {
@@ -588,9 +593,17 @@ async function handleInteractionAction() {
 
 async function endInteraction() {
   if (controlBusy) return;
+  const closingSurvey = Boolean(survey && survey.status === "open");
+  const surveyAlreadyClosed = Boolean(survey && survey.status === "closed");
   if (
     (round || survey) &&
-    !window.confirm("Return to slides? This clears the current interaction.")
+    !window.confirm(
+      closingSurvey
+        ? "Close this survey? Results stay on the audience screens and the projector returns to slides."
+        : surveyAlreadyClosed
+          ? "Return to slides? The survey results stay on the audience screens."
+          : "Return to slides? This clears the current interaction.",
+    )
   ) {
     return;
   }
@@ -684,6 +697,17 @@ document.addEventListener("keydown", (event) => {
   location.href = "/present";
 });
 
+function startPolling() {
+  if (pollTimer) return;
+  refresh();
+  pollTimer = setInterval(refresh, 1000);
+}
+
+function stopPolling() {
+  clearInterval(pollTimer);
+  pollTimer = null;
+}
+
 async function init() {
   await loadTheme();
   renderPollOptionInputs(["", ""]);
@@ -696,8 +720,16 @@ async function init() {
     }
   }
   await refresh();
-  pollTimer = setInterval(refresh, 1000);
+  startPolling();
 }
 
-window.addEventListener("beforeunload", () => clearInterval(pollTimer));
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    stopPolling();
+  } else {
+    startPolling();
+  }
+});
+
+window.addEventListener("beforeunload", stopPolling);
 init();

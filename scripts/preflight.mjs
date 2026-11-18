@@ -62,9 +62,13 @@ await check(`data dir writable (${dataDir})`, () => {
 await check("disk space", () => {
   let output = "";
   try {
-    output = execFileSync("df", ["-k", root], { encoding: "utf8" });
+    output = execFileSync("df", ["-k", dataDir], { encoding: "utf8" });
   } catch {
-    return; // df unavailable; skip.
+    try {
+      output = execFileSync("df", ["-k", root], { encoding: "utf8" });
+    } catch {
+      return; // df unavailable; skip.
+    }
   }
   const line = output.trim().split("\n").pop();
   const availableKb = Number(line.split(/\s+/)[3]);

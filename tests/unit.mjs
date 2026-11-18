@@ -15,6 +15,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { describeInteraction, roomPhase } from "../state-machines.mjs";
+import { chooseInitialJoinUrl } from "../public/join-url.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const password = "unit-test-password-123";
@@ -35,10 +37,17 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function startServer(port, dataDir) {
+async function startServer(port, dataDir, env = {}, { allowExisting = false } = {}) {
   const child = spawn(process.execPath, ["server.mjs"], {
     cwd: root,
-    env: { ...process.env, DATA_DIR: dataDir, PORT: String(port), UPDATE_CHECK: "off", PUBLIC_URL: "" },
+    env: {
+      ...process.env,
+      UPDATE_CHECK: "off",
+      PUBLIC_URL: "",
+      ...env,
+      DATA_DIR: dataDir,
+      PORT: String(port),
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -53,7 +62,7 @@ async function startServer(port, dataDir) {
   child.stderr.on("data", append);
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
-    if (setupCode) {
+    if (setupCode || allowExisting) {
       try {
         const response = await fetch(base + "/healthz");
         if (response.ok) return { child, base, setupCode };
@@ -101,6 +110,55 @@ const { base, setupCode } = server;
 let cookie = "";
 
 try {
+  await test("pure room projections cover closed and ended states", () => {
+    assert.equal(roomPhase({ survey: null, round: null, sessionClosedAt: null }), "idle");
+    assert.equal(roomPhase({ survey: { status: "closed" }, round: null, sessionClosedAt: 1 }), "survey_closed");
+    assert.deepEqual(
+      describeInteraction({ survey: { status: "closed" }, round: null }),
+      { kind: "survey", phase: "closed", active: false },
+    );
+    assert.equal(roomPhase({ survey: null, round: null, sessionClosedAt: 1 }), "ended");
+  });
+
+  await test("LAN and custom-host join URLs keep the /join path", () => {
+    const lanConfig = {
+      joinUrl: "http://192.168.1.20:3000/join",
+      publicUrl: false,
+    };
+    assert.equal(
+      chooseInitialJoinUrl({
+        hostname: "192.168.1.20",
+        origin: "http://192.168.1.20:3000",
+        config: lanConfig,
+      }),
+      "http://192.168.1.20:3000/join",
+    );
+    assert.equal(
+      chooseInitialJoinUrl({
+        hostname: "poll.example.test",
+        origin: "https://poll.example.test",
+        config: lanConfig,
+      }),
+      "https://poll.example.test/join",
+    );
+    assert.equal(
+      chooseInitialJoinUrl({
+        hostname: "localhost",
+        origin: "http://localhost:3000",
+        config: lanConfig,
+      }),
+      "http://192.168.1.20:3000/join",
+    );
+    assert.equal(
+      chooseInitialJoinUrl({
+        hostname: "poll.example.test",
+        origin: "https://poll.example.test",
+        config: { joinUrl: "https://poll.example.test/join", publicUrl: true },
+      }),
+      "https://poll.example.test/join",
+    );
+  });
+
   await test("backup rotation keeps newest N", () => {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), "room-check-backup-"));
     const dir = path.join(parent, "data");
@@ -147,6 +205,30 @@ try {
 
     response = await hostFetch(base, "roomcheck_host=stale", "/api/host/state");
     assert.equal(response.status, 401, "stale cookie should be rejected");
+  });
+
+  await test("health exposes the derived room phase", async () => {
+    const response = await fetch(base + "/healthz");
+    assert.equal(response.status, 200);
+    const health = await response.json();
+    assert.equal(health.ok, true);
+    assert.equal(typeof health.phase, "string");
+    assert.equal(typeof health.presentation, "string");
+    assert.ok(Number.isInteger(health.rev) && health.rev > 0);
+  });
+
+  await test("QR endpoint accepts room links and rejects arbitrary public URLs", async () => {
+    const config = await (await fetch(base + "/api/config")).json();
+    let response = await fetch(base + "/api/qr?data=" + encodeURIComponent(config.joinUrl));
+    assert.equal(response.status, 200);
+    response = await fetch(base + "/api/qr?data=" + encodeURIComponent("https://evil.example/phish"));
+    assert.equal(response.status, 403);
+    response = await hostFetch(
+      base,
+      cookie,
+      "/api/qr?data=" + encodeURIComponent("https://custom.example/join"),
+    );
+    assert.equal(response.status, 200);
   });
 
   await test("strict duration validation rejects garbage", async () => {
@@ -336,6 +418,109 @@ try {
     await hostFetch(base, cookie, "/api/host/reset", { method: "POST", body: "{}" });
   });
 
+  await test("derived room phase follows the interaction", async () => {
+    let response = await fetch(base + "/api/state");
+    let state = (await response.json()).state;
+    assert.equal(state.phase, "idle");
+    assert.deepEqual(state.interaction, { kind: null, phase: "none", active: false });
+
+    response = await hostFetch(base, cookie, "/api/host/open", {
+      method: "POST",
+      body: JSON.stringify({ mode: "poll", question: "Phase?", options: ["A", "B"], durationSec: 0 }),
+    });
+    if (response.status !== 200) assert.fail(`open failed: ${await response.text()}`);
+    const opened = await response.json();
+    assert.ok(Number.isInteger(opened.rev) && opened.rev > 0, "action response should include a revision");
+    response = await fetch(base + "/api/state");
+    state = (await response.json()).state;
+    assert.equal(state.phase, "poll_open");
+    assert.deepEqual(state.interaction, { kind: "poll", phase: "open", active: true });
+
+    response = await hostFetch(base, cookie, "/api/host/reveal", { method: "POST", body: "{}" });
+    if (response.status !== 200) assert.fail(`reveal failed: ${await response.text()}`);
+    const revealed = await response.json();
+    assert.ok(Number.isInteger(revealed.rev) && revealed.rev >= opened.rev);
+    response = await fetch(base + "/api/state");
+    state = (await response.json()).state;
+    assert.equal(state.phase, "poll_revealed");
+    assert.deepEqual(state.interaction, { kind: "poll", phase: "revealed", active: false });
+
+    response = await hostFetch(base, cookie, "/api/host/reset", { method: "POST", body: "{}" });
+    if (response.status !== 200) assert.fail(`reset failed: ${await response.text()}`);
+    const reset = await response.json();
+    assert.ok(Number.isInteger(reset.rev) && reset.rev >= revealed.rev);
+    assert.equal(reset.state.presentation.activeView, "slides");
+  });
+
+  await test("controller end interaction closes a survey and keeps results", async () => {
+    let response = await hostFetch(base, cookie, "/api/host/survey/start", {
+      method: "POST",
+      body: JSON.stringify({
+        title: "Keep results",
+        durationSec: 0,
+        questions: [{ question: "Keep?", options: ["A", "B"], allowCustom: false }],
+      }),
+    });
+    if (response.status !== 200) assert.fail(`survey failed: ${await response.text()}`);
+    response = await hostFetch(base, cookie, "/api/presentation/interaction/end", {
+      method: "POST",
+      body: "{}",
+    });
+    if (response.status !== 200) assert.fail(`end interaction failed: ${await response.text()}`);
+    const state = (await response.json()).state;
+    assert.equal(state.phase, "survey_closed");
+    assert.equal(state.interaction.active, false);
+    assert.equal(state.presentation.activeView, "slides");
+    assert.equal(state.survey.status, "closed");
+    assert.equal(state.survey.results.length, 1);
+    await hostFetch(base, cookie, "/api/host/reset", { method: "POST", body: "{}" });
+  });
+
+  await test("explicit end-room closes an open survey and ends the room", async () => {
+    let response = await hostFetch(base, cookie, "/api/host/survey/start", {
+      method: "POST",
+      body: JSON.stringify({
+        title: "End room",
+        durationSec: 0,
+        questions: [{ question: "End?", options: ["A", "B"], allowCustom: false }],
+      }),
+    });
+    if (response.status !== 200) assert.fail(`survey failed: ${await response.text()}`);
+    response = await hostFetch(base, cookie, "/api/host/end-room", { method: "POST", body: "{}" });
+    if (response.status !== 200) assert.fail(`end-room failed: ${await response.text()}`);
+    const state = (await response.json()).state;
+    assert.equal(state.survey, null);
+    assert.equal(state.phase, "ended");
+    assert.equal(state.closed, true);
+    assert.equal(state.interaction.active, false);
+  });
+
+  await test("ending a closed survey ends the room", async () => {
+    let response = await hostFetch(base, cookie, "/api/host/survey/start", {
+      method: "POST",
+      body: JSON.stringify({
+        title: "End after close",
+        durationSec: 0,
+        questions: [{ question: "Done?", options: ["A", "B"], allowCustom: false }],
+      }),
+    });
+    if (response.status !== 200) assert.fail(`survey failed: ${await response.text()}`);
+    response = await hostFetch(base, cookie, "/api/host/end", { method: "POST", body: "{}" });
+    if (response.status !== 200) assert.fail(`close failed: ${await response.text()}`);
+    let state = (await response.json()).state;
+    assert.equal(state.phase, "survey_closed");
+    assert.equal(state.survey.status, "closed");
+
+    response = await hostFetch(base, cookie, "/api/host/end", { method: "POST", body: "{}" });
+    if (response.status !== 200) assert.fail(`second end failed: ${await response.text()}`);
+    state = (await response.json()).state;
+    assert.equal(state.survey, null);
+    assert.equal(state.phase, "ended");
+    assert.equal(state.closed, true);
+    assert.equal(state.presentation.status, "live");
+    assert.equal(state.presentation.activeView, "slides");
+  });
+
   await test("resuming a live deck reopens the room", async () => {
     let response = await hostFetch(base, cookie, "/api/host/end", {
       method: "POST",
@@ -382,6 +567,73 @@ try {
     assert.equal(state.presentation.status, "live");
   });
 
+  await test("poll state survives a server restart", async () => {
+    const restartPort = await findFreePort();
+    const restartDir = fs.mkdtempSync(path.join(os.tmpdir(), "room-check-restart-"));
+    let restartServer = await startServer(restartPort, restartDir);
+    let restartCookie = "";
+    let roundId = "";
+    try {
+      let response = await fetch(restartServer.base + "/api/host/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          setupCode: restartServer.setupCode,
+          password: "restart-test-password-123",
+        }),
+      });
+      assert.equal(response.status, 201);
+      restartCookie = (response.headers.get("set-cookie") || "").split(";")[0];
+      response = await hostFetch(restartServer.base, restartCookie, "/api/host/open", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "poll",
+          question: "Survive?",
+          options: ["Yes", "No"],
+          durationSec: 0,
+        }),
+      });
+      assert.equal(response.status, 200);
+      roundId = (await response.json()).roundId;
+      await wait(250);
+      await stopServer(restartServer);
+      restartServer = null;
+
+      restartServer = await startServer(restartPort, restartDir, {}, { allowExisting: true });
+      response = await fetch(restartServer.base + "/api/state");
+      const restored = await response.json();
+      assert.equal(restored.state.round.id, roundId);
+      assert.equal(restored.state.phase, "poll_open");
+    } finally {
+      if (restartServer) await stopServer(restartServer);
+      fs.rmSync(restartDir, { recursive: true, force: true });
+    }
+  });
+
+  await test("PUBLIC_URL does not force Secure cookies on HTTP", async () => {
+    const securePort = await findFreePort();
+    const secureDir = fs.mkdtempSync(path.join(os.tmpdir(), "room-check-cookie-"));
+    const secureServer = await startServer(securePort, secureDir, {
+      PUBLIC_URL: "https://example.test",
+    });
+    try {
+      const response = await fetch(secureServer.base + "/api/host/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          setupCode: secureServer.setupCode,
+          password: "cookie-test-password-123",
+        }),
+      });
+      assert.equal(response.status, 201);
+      const setCookie = response.headers.get("set-cookie") || "";
+      assert.doesNotMatch(setCookie, /;\s*Secure/i);
+    } finally {
+      await stopServer(secureServer);
+      fs.rmSync(secureDir, { recursive: true, force: true });
+    }
+  });
+
   await test("logout requires host auth", async () => {
     const response = await fetch(base + "/api/host/logout", {
       method: "POST",
@@ -389,6 +641,18 @@ try {
       body: "{}",
     });
     assert.equal(response.status, 401);
+  });
+
+  await test("logout revokes previously copied host cookies", async () => {
+    let response = await hostFetch(base, cookie, "/api/host/logout", {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(response.status, 200);
+    response = await hostFetch(base, cookie, "/api/host/state");
+    assert.equal(response.status, 401);
+    response = await fetch(base + "/api/host/me", { headers: { Cookie: cookie } });
+    assert.equal((await response.json()).authed, false);
   });
 
   console.log(`\nunit: ${passed} passed.`);

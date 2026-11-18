@@ -40,9 +40,7 @@ async function refreshState() {
       signal: controller.signal,
     });
     if (response.status === 401) {
-      presentationLive = false;
-      surveyLive = false;
-      setEndState(false);
+      location.href = "/interactions?next=/";
       return;
     }
     if (!response.ok) return;
@@ -53,10 +51,11 @@ async function refreshState() {
     const state = payload.state;
     presentationLive = state?.presentation?.status === "live";
     surveyLive = state?.survey?.status === "open";
-    const interactionLive =
-      state?.round?.status === "open" ||
-      state?.survey?.status === "open";
-    setEndState(presentationLive || interactionLive);
+    const interactionLive = state?.interaction
+      ? Boolean(state.interaction.active)
+      : state?.round?.status === "open" || state?.survey?.status === "open";
+    const closedInteraction = Boolean(state?.interaction?.kind && !interactionLive);
+    setEndState(presentationLive || interactionLive || closedInteraction);
   } catch {
     // Keep the last known state if the network blips.
   } finally {
@@ -68,7 +67,7 @@ async function refreshState() {
 async function endSession() {
   if (endSessionButton.disabled) return;
   const message = surveyLive
-    ? "End the current session? The survey closes and the audience sees the results on /join."
+    ? "End the current session? The survey closes and the audience sees the thank-you screen."
     : "End the current session? The audience will see the thank-you screen.";
   if (!window.confirm(message)) {
     return;
@@ -76,7 +75,7 @@ async function endSession() {
 
   endSessionButton.disabled = true;
   try {
-    const response = await fetch("/api/host/end", {
+    const response = await fetch("/api/host/end-room", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
@@ -105,7 +104,25 @@ document.addEventListener("fullscreenchange", () => {
   fullscreenButton.title = active ? "Exit full screen" : "Full screen";
 });
 
+function startStatePolling() {
+  if (stateTimer) return;
+  refreshState();
+  stateTimer = setInterval(refreshState, 5000);
+}
+
+function stopStatePolling() {
+  clearInterval(stateTimer);
+  stateTimer = null;
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    stopStatePolling();
+  } else {
+    startStatePolling();
+  }
+});
+
 loadTheme().then(() => initCustomizer());
-refreshState();
-stateTimer = setInterval(refreshState, 5000);
-window.addEventListener("beforeunload", () => clearInterval(stateTimer));
+startStatePolling();
+window.addEventListener("beforeunload", stopStatePolling);

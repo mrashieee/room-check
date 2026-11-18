@@ -243,7 +243,7 @@ The header exposes two live actions:
 - **End interaction** appears while a poll, Live Hands round or survey is open. Polls and hands clear and the audience returns to the silent presentation screen; a survey closes and leaves its results on `/join`.
 - **End presentation** closes the deck and sends host screens to `/thanks-host` and the audience to `/thanks`.
 
-**End session** is for ending the audience room when no interaction is open. With a live deck the deck stays ready on the projector; **Show presentation** reopens the room. The controller’s **End session** closes the deck as well. A closed survey keeps its results on `/join`.
+**End session** always ends the audience room, even if a survey is already closed. With a live deck the deck stays ready on the projector; **Show presentation** reopens the room. The controller’s **End session** closes the deck as well. **Finish survey** keeps results on `/join`; **End session** clears the room.
 
 ### Slide files
 
@@ -659,13 +659,21 @@ Manual QA flow:
 ## Project layout
 
 ```text
-server.mjs                 HTTP server, auth, presentation/poll state, WebSockets, theme API
+server.mjs                 composition root: live state, transitions, auth, persistence, WebSockets
+server/
+├── config.mjs             env, paths, limits and public URL parsing
+├── domain.mjs             validation, results, projections and stored-state normalizers
+├── routes.mjs             public, presentation and interaction HTTP routes
+├── update.mjs             GitHub release check
+└── errors.mjs             HttpError
+state-machines.mjs         pure room/interaction phase contract
 public/
 ├── player.html             audience join page
 ├── player.js               audience behavior: silent, poll, hands, survey
 ├── interactions.html       polls, surveys, hands and theme setup
 ├── interactions.js         interaction setup, live stages and results
 ├── common.js               shared client helpers
+├── join-url.js             pure LAN/custom-domain audience link chooser
 ├── theme-config.js         palettes, validation, theme variables
 ├── theme.js                applies theme, logo and favicon
 ├── customizer.js           host-only theme customiser
@@ -693,6 +701,8 @@ scripts/
 ├── reset-password.mjs      password reset helper
 ├── backup-data.mjs         cross-platform .data backup
 ├── preflight.mjs           event-day readiness check
+├── check.mjs               cross-platform syntax check
+├── dev-isolated.mjs        cross-platform isolated dev server
 ├── version-check.mjs       package.json vs README vs CHANGELOG
 └── release-check.mjs       pre-tag gate
 tests/
@@ -704,7 +714,7 @@ examples/
 ├── questions.json          minimal import example
 └── questions-advanced.json timers, aliases, write-in flags
 .github/workflows/check.yml check, version, unit and smoke CI (Node 22/24)
-docs/                       README screenshots and event checklist
+docs/                       README screenshots, event checklist and state-machine reference
 CHANGELOG.md                release history
 .env.example
 LICENSE
@@ -737,19 +747,23 @@ Stack: Node.js, Express, `ws`, `qrcode`, `pdfjs-dist`, and vanilla browser JavaS
 | `live` | Projector showing deck or interaction; controller token valid |
 | `closed` | Ended; controller token invalid until reopened |
 
+The state API also exposes a room `phase` (`idle`, `poll_open`, `poll_revealed`, `hands_open`, `hands_closed`, `survey_open`, `survey_closed`, `ended`), an `interaction` object and `presentation.phase/view`.
+
 - **Reopen** returns a closed presentation to `ready`; slides and token are kept.
 - **Discard deck** deletes slide files and interactions but keeps the presentation record, title and controller pairing; status returns to `ready`.
 - **End interaction** clears a poll or hands round and returns the audience to the silent presentation; a survey closes and keeps its results on `/join`.
 - **End presentation** closes the deck and sends host screens to `/thanks-host` and the audience to `/thanks`.
-- **End session** ends the audience room when no interaction is open. A live deck stays ready on the projector; **Show presentation** reopens the room.
+- **End session** always ends the audience room, including a closed survey. A live deck stays ready on the projector; **Show presentation** reopens the room.
 - **Start another session** clears the closed state; the audience returns to `/join` standby automatically.
-- A closed survey keeps its results on `/join` instead of showing `/thanks`.
+- A finished survey keeps its results on `/join`; ending the session clears the room and returns the audience to `/thanks`.
 
 ## API reference
 
 Public (no auth): `GET /api/config`, `GET /api/state`, `GET /api/theme`, `/api/theme/logo`, `/api/qr`, `/api/update`, `POST /api/vote`, `/api/hands`, `/api/survey/answer`.
 
-Host cookie required: everything under `/api/host/*` — setup, login, state, presentation CRUD/start/close/token, polls, surveys, sessions, hands, reveal, tie-break, reset, end, palettes, theme, logo.
+State responses include the derived `phase` and `interaction` fields, plus `presentation.phase/view`; the older `closed` field remains for compatibility. Interaction and room derivation live in `state-machines.mjs` (see [`docs/state-machines.md`](./docs/state-machines.md)).
+
+Host cookie required: everything under `/api/host/*` — setup, login, state, presentation CRUD/start/close/token, polls, surveys, sessions, hands, reveal, tie-break, reset, end, end-room, survey close, palettes, theme, logo.
 
 Controller (host cookie or `X-Controller-Token` header / `?token=`): `GET /api/controller/state`, `GET /api/presentation/slide/:id`, everything under `/api/presentation/*`.
 

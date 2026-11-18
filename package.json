@@ -8,14 +8,14 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
     "dev": "node --watch --env-file-if-exists=.env server.mjs",
-    "dev:isolated": "DATA_DIR=/tmp/room-check-dev PORT=3100 node --watch --env-file-if-exists=.env server.mjs",
+    "dev:isolated": "node scripts/dev-isolated.mjs",
     "share": "node --env-file-if-exists=.env scripts/share.mjs",
     "reset-password": "node --env-file-if-exists=.env scripts/reset-password.mjs",
     "backup-data": "node --env-file-if-exists=.env scripts/backup-data.mjs",
     "preflight": "node --env-file-if-exists=.env scripts/preflight.mjs",
     "version:check": "node scripts/version-check.mjs",
     "release:check": "node scripts/release-check.mjs",
-    "check": "for f in server.mjs scripts/*.mjs tests/*.mjs public/*.js; do node --check \"$f\" || exit 1; done",
+    "check": "node scripts/check.mjs",
     "test": "npm run test:unit && npm run test:smoke",
     "test:unit": "node tests/unit.mjs",
     "test:smoke": "node tests/smoke.mjs"
@@ -35,11 +35,11 @@
   "dependencies": {
     "cloudflared": "^0.7.3",
     "express": "^5.3.0",
-    "pdfjs-dist": "^6.4.299",
+    "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
-    "ws": "^8.22.0"
+    "ws": "^8.23.0"
   },
   "devDependencies": {
-    "playwright-core": "^1.64.1"
+    "playwright-core": "^1.65.1"
   }
 }

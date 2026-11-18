@@ -5,6 +5,7 @@
  */
 
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -169,8 +170,23 @@ async function verifyPublicLink(url) {
   return false;
 }
 
+function portIsFree(port, host) {
+  return new Promise((resolve) => {
+    const probe = net.createServer();
+    probe.once("error", () => resolve(false));
+    probe.listen({ port, host }, () => {
+      probe.close(() => resolve(true));
+    });
+  });
+}
+
 async function main() {
   let url;
+  if (!(await portIsFree(port, bind))) {
+    logError(`Port ${port} is already in use. Stop the existing Room Check server or set PORT.`);
+    shutdown(1);
+    return;
+  }
   try {
     await ensureCloudflared();
 
