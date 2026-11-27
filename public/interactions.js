@@ -23,14 +23,26 @@ import { applyTheme, loadTheme } from "./theme.js";
 import { contrastRatio } from "./theme-config.js";
 import { initCustomizer, openCustomizer } from "./customizer.js";
 import { chooseInitialJoinUrl } from "./join-url.js";
+import { createWheel } from "./host-lib/wheel.js";
+import { createSurveyView } from "./host-lib/survey.js";
+import { createHostConnection } from "./host-lib/connection.js";
+import { createAuthView } from "./host-lib/auth-view.js";
+import { createUpdateNotice } from "./host-lib/update-notice.js";
+import {
+  DEFAULT_OPTIONS,
+  MAX_OPTIONS,
+  MAX_QUESTIONS,
+  OPTION_COLORS,
+  defaultQuestionDraft,
+  normalizeOptions,
+  normalizeQuestionDraft,
+  normalizeQuestionDrafts,
+  parseImportedQuestions,
+} from "./host-lib/draft.js";
 
 const DRAFT_KEY = "roomcheck.hostDraft.v2";
 const LEGACY_DRAFT_KEY = "roomcheck.hostDraft.v1";
 const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
-const MAX_OPTIONS = 10;
-const MAX_QUESTIONS = 20;
-const OPTION_COLORS = ["lime", "coral", "blue", "pink", "violet", "sand", "mint", "ice", "peach", "rose"];
-const DEFAULT_OPTIONS = ["Electric", "Warming up", "Need coffee", "Send help"];
 const TIMER_CIRCUMFERENCE = 2 * Math.PI * 52;
 const nextPath = (() => {
   const value = new URLSearchParams(location.search).get("next") || "";
@@ -162,8 +174,82 @@ const wheelSubtitle = $("#wheel-subtitle");
 const wheelStatus = $("#wheel-status");
 const wheelSpinButton = $("#wheel-spin-button");
 const wheelResult = $("#wheel-result");
-const WHEEL_ANIMATION_MS = 6500;
-const UPDATE_DISMISSED_KEY = "roomcheck.updateDismissed.v1";
+const wheel = createWheel({
+  elements: {
+    overlay: wheelOverlay,
+    panel: wheelPanel,
+    disc: wheelDisc,
+    legend: wheelLegend,
+    title: wheelTitle,
+    subtitle: wheelSubtitle,
+    status: wheelStatus,
+    spinButton: wheelSpinButton,
+    result: wheelResult,
+  },
+  applyState,
+  applyChoiceInk,
+});
+
+const surveyView = createSurveyView({
+  elements: {
+    stageEyebrow: surveyStageEyebrow,
+    stageTitle: surveyStageTitle,
+    total: surveyTotal,
+    totalLabel: surveyTotalLabel,
+    timer: surveyTimer,
+    questionList: surveyQuestionList,
+    footnote: surveyFootnote,
+    backButton: surveyBackButton,
+    finishButton: surveyFinishButton,
+    resultsButton: surveyResultsButton,
+    resultsStage: surveyResultsStage,
+    resultsQuestion: surveyResultsQuestion,
+    resultsIndexLabel: surveyResultsIndexLabel,
+    resultsTotal: surveyResultsTotal,
+    resultBars: surveyResultBars,
+    resultsPrev: surveyResultsPrev,
+    resultsNext: surveyResultsNext,
+    qrPanel: surveyQrPanel,
+    qrImage: surveyQr,
+    url: surveyUrl,
+  },
+  setView,
+  getRoundState: () => roundState,
+  getJoinUrl: () => joinUrl,
+  qrImageUrl,
+  getNow: () => hostLink.get()?.serverNow() ?? Date.now(),
+});
+
+
+const updateNoticeView = createUpdateNotice({
+  elements: { notice: updateNotice, title: updateNoticeTitle, copy: updateNoticeCopy, dismiss: updateDismiss },
+  api,
+});
+
+const authView = createAuthView({
+  elements: {
+    hostApp,
+    loginView,
+    loginForm,
+    authSetupForm,
+    authEyebrow,
+    authTitle,
+    authLede,
+    authFootnote,
+    loginError,
+    authSetupError,
+    passwordInput,
+    setupCodeInput,
+    newPasswordInput,
+    confirmPasswordInput,
+  },
+});
+
+const hostLink = createHostConnection({
+  elements: { connectionPill: hostConnection, connectionLabel: hostConnectionLabel },
+  applyState,
+  handleAuthFailure,
+});
 
 let roundState = null;
 let currentView = "boot";
@@ -176,24 +262,12 @@ let renderedResultsSignature = null;
 let celebratedRoundId = null;
 let options = [];
 let joinUrl = "";
-let connection = null;
 let clockTimer = null;
 let qrTimer = null;
 let saveDraftTimer = null;
 let actionInFlight = false;
 let allowUnload = false;
 let config = null;
-let hostPollTimer = null;
-let hostPollBusy = false;
-let wheelRoundId = null;
-let wheelOptions = [];
-let wheelAutoTimer = null;
-let wheelFallbackTimer = null;
-let wheelStopTimer = null;
-let wheelSpinBusy = false;
-let wheelWinnerId = null;
-let wheelIsOpen = false;
-let surveyResultsIndex = 0;
 
 function sessionProgressText(session) {
   return session && session.total > 1 ? `Question ${session.index} of ${session.total}` : "";
@@ -209,46 +283,10 @@ function setView(view) {
 }
 
 function handleAuthFailure() {
-  if (connection) connection.close();
-  connection = null;
+  hostLink.close();
   stopClock();
-  stopHostPolling();
-  showAuth("login", "Your host session expired. Enter your password again.");
-}
-
-function showAuth(mode = "login", message = "") {
-  const isSetup = mode === "setup";
-  hostApp.hidden = true;
-  loginView.hidden = false;
-  loginForm.hidden = isSetup;
-  authSetupForm.hidden = !isSetup;
-
-  authEyebrow.textContent = isSetup ? "First-run setup" : "Interactions";
-  authTitle.textContent = isSetup ? "Claim this room." : "Take the stage.";
-  authLede.textContent = isSetup
-    ? "Create the password that protects interactions on this device. You only need to do this once."
-    : "Enter the host password to open the control room.";
-  authFootnote.textContent = isSetup
-    ? "The one-time setup code is printed in the terminal running Room Check."
-    : "Keep this page on your laptop and never share the password.";
-
-  loginError.hidden = true;
-  authSetupError.hidden = true;
-  passwordInput.value = "";
-  setupCodeInput.value = "";
-  newPasswordInput.value = "";
-  confirmPasswordInput.value = "";
-
-  if (message) {
-    const target = isSetup ? authSetupError : loginError;
-    target.textContent = message;
-    target.hidden = false;
-  }
-
-  requestAnimationFrame(() => {
-    if (isSetup) setupCodeInput.focus();
-    else passwordInput.focus();
-  });
+  hostLink.stopPolling();
+  authView.show("login", "Your host session expired. Enter your password again.");
 }
 
 function handleActionError(error, fallback = "That didn’t work. Try again.") {
@@ -264,42 +302,13 @@ function debounceSaveDraft() {
   saveDraftTimer = setTimeout(() => saveDraft(), 250);
 }
 
-function defaultQuestionDraft({ blank = false } = {}) {
-  return {
-    question: blank ? "" : "How’s the energy in the room right now?",
-    options: [...DEFAULT_OPTIONS],
-    durationSec: 60,
-    spinOnTie: true,
-    allowCustom: true,
-  };
-}
-
-function normalizeQuestionDraft(raw) {
-  return {
-    question: typeof raw?.question === "string" ? raw.question : "",
-    options: normalizeOptions(raw?.options).map((option) => option.label),
-    durationSec: Number.isFinite(Number(raw?.durationSec)) ? Number(raw.durationSec) : 60,
-    spinOnTie: raw?.spinOnTie !== false,
-    allowCustom: raw?.allowCustom !== false && raw?.allowCustom !== "false",
-  };
-}
-
-function normalizeQuestionDrafts(rawQuestions, fallback = null) {
-  const source = Array.isArray(rawQuestions) && rawQuestions.length ? rawQuestions : null;
-  if (source) return source.slice(0, MAX_QUESTIONS).map(normalizeQuestionDraft);
-  if (fallback?.question) return [normalizeQuestionDraft(fallback)];
-  return [defaultQuestionDraft()];
-}
-
 function isMultiQuestionMode() {
   return readMode() === "poll" && multiQuestionToggle.checked;
 }
 
 function focusQuestionInput() {
-  requestAnimationFrame(() => {
-    questionInput.focus();
-    questionInput.select();
-  });
+  questionInput.focus();
+  questionInput.select();
 }
 
 function captureActiveQuestion() {
@@ -456,73 +465,6 @@ function removeActiveQuestion() {
   focusQuestionInput();
 }
 
-const IMPORT_DURATIONS = new Set([0, 30, 60, 90, 120]);
-
-function importedAnswerLabels(item) {
-  const raw = item?.answers ?? item?.options ?? item?.answer;
-  if (typeof raw === "string") return [raw];
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .map((answer) => (typeof answer === "string" ? answer : answer?.label))
-    .filter((answer) => typeof answer === "string")
-    .map((answer) => answer.trim())
-    .filter(Boolean);
-}
-
-function parseImportedQuestions(payload) {
-  const list = Array.isArray(payload)
-    ? payload
-    : Array.isArray(payload?.questions)
-      ? payload.questions
-      : payload && typeof payload === "object"
-        ? [payload]
-        : null;
-
-  if (!list || list.length === 0) {
-    throw new Error('Use a JSON array or an object with a "questions" array.');
-  }
-  if (list.length > MAX_QUESTIONS) {
-    throw new Error(`Keep the import to ${MAX_QUESTIONS} questions or fewer.`);
-  }
-  const topLevelAllowCustom = Array.isArray(payload)
-    ? undefined
-    : (payload?.allowCustom ?? payload?.writeIns);
-
-  return list.map((item, index) => {
-    const label = `Question ${index + 1}`;
-    const question = typeof item?.question === "string" ? item.question.trim() : "";
-    if (!question) throw new Error(`${label}: add a "question" attribute.`);
-    if (question.length > 160) throw new Error(`${label}: keep the question under 160 characters.`);
-
-    const answers = importedAnswerLabels(item);
-    if (answers.length < 2) throw new Error(`${label}: add at least two answers.`);
-    if (answers.length > MAX_OPTIONS) throw new Error(`${label}: keep it to ten answers or fewer.`);
-    if (answers.some((answer) => answer.length > 52)) {
-      throw new Error(`${label}: keep each answer under 52 characters.`);
-    }
-    const unique = new Set(answers.map((answer) => answer.toLocaleLowerCase()));
-    if (unique.size !== answers.length) {
-      throw new Error(`${label}: each answer needs to be different.`);
-    }
-
-    const rawDuration = item?.durationSec ?? item?.duration ?? item?.timer ?? 60;
-    const durationSec = Number(rawDuration);
-    if (!IMPORT_DURATIONS.has(durationSec)) {
-      throw new Error(`${label}: use a duration of 0, 30, 60, 90 or 120 seconds.`);
-    }
-
-    const rawAllowCustom =
-      item?.allowCustom ?? item?.writeIns ?? topLevelAllowCustom ?? true;
-    return {
-      question,
-      options: answers,
-      durationSec,
-      spinOnTie: item?.spinOnTie !== false && item?.tieBreaker !== false,
-      allowCustom: rawAllowCustom !== false && rawAllowCustom !== "false",
-    };
-  });
-}
-
 async function importQuestionsFile(file) {
   if (!file) return;
   if (file.size > 256 * 1024) {
@@ -656,17 +598,6 @@ function syncModeUI() {
     : multi
       ? "People answer each question in order. Counts update live."
       : "The QR code goes live instantly. Keep this tab projected.";
-}
-
-function normalizeOptions(labels) {
-  const source = Array.isArray(labels) && labels.length ? labels : DEFAULT_OPTIONS;
-  return source.slice(0, MAX_OPTIONS).map((label) => {
-    if (typeof label === "string") return { label };
-    if (label && typeof label === "object" && typeof label.label === "string") {
-      return { label: label.label };
-    }
-    return { label: "" };
-  });
 }
 
 function removeOptionAt(index) {
@@ -928,8 +859,7 @@ function showStage(round) {
   if (isNewRound) {
     renderedOpenRoundId = round.id;
     renderedResultsSignature = null;
-    wheelRoundId = null;
-    hideWheel();
+    wheel.hide();
     stageQuestion.textContent = round.question;
     stageQuestion.classList.toggle("is-long", round.question.length > 68 && round.question.length <= 112);
     stageQuestion.classList.toggle("is-very-long", round.question.length > 112);
@@ -1085,257 +1015,6 @@ function buildHostResults(round) {
   }
 }
 
-function buildWheelSvg(tiedOptions) {
-  const ns = "http://www.w3.org/2000/svg";
-  const size = 200;
-  const center = size / 2;
-  const radius = 96;
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Tie-breaker wheel with " + tiedOptions.map((option) => option.label).join(", "));
-
-  const slice = (Math.PI * 2) / tiedOptions.length;
-  const styles = getComputedStyle(document.documentElement);
-
-  tiedOptions.forEach((option, index) => {
-    const start = -Math.PI / 2 + index * slice;
-    const end = start + slice;
-    const x1 = center + radius * Math.cos(start);
-    const y1 = center + radius * Math.sin(start);
-    const x2 = center + radius * Math.cos(end);
-    const y2 = center + radius * Math.sin(end);
-    const largeArc = slice > Math.PI ? 1 : 0;
-
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute(
-      "d",
-      `M ${center} ${center} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`,
-    );
-    const color =
-      styles.getPropertyValue(`--data-${option.color}`).trim() ||
-      styles.getPropertyValue(`--${option.color}`).trim() ||
-      "#e6b422";
-    const ink = styles.getPropertyValue("--color-ink").trim() || "#1d3b32";
-    const paper = styles.getPropertyValue("--color-paper").trim() || "#f6ecd7";
-    const textInk =
-      contrastRatio(color, ink) >= contrastRatio(color, paper) ? ink : paper;
-    path.setAttribute("fill", color);
-    path.setAttribute("stroke", ink);
-    path.setAttribute("stroke-width", "1.2");
-    svg.append(path);
-
-    const mid = start + slice / 2;
-    const text = document.createElementNS(ns, "text");
-    text.setAttribute("x", (center + Math.cos(mid) * radius * 0.64).toFixed(2));
-    text.setAttribute("y", (center + Math.sin(mid) * radius * 0.64).toFixed(2));
-    text.setAttribute("text-anchor", "middle");
-    text.setAttribute("dominant-baseline", "central");
-    text.setAttribute("fill", textInk);
-    text.setAttribute("font-family", "Golos Text, sans-serif");
-    text.setAttribute("font-size", "13");
-    text.setAttribute("font-weight", "600");
-    text.textContent = LETTERS[index] || String(index + 1);
-    svg.append(text);
-  });
-
-  return svg;
-}
-
-function renderWheelLegend(tiedOptions) {
-  wheelLegend.replaceChildren();
-  tiedOptions.forEach((option, index) => {
-    const item = document.createElement("div");
-    item.className = "wheel-legend-item";
-    item.dataset.color = option.color || "lime";
-    item.dataset.optionId = option.optionId;
-    applyChoiceInk(item, item.dataset.color);
-
-    const letter = document.createElement("span");
-    letter.className = "wheel-legend-letter";
-    letter.textContent = LETTERS[index] || String(index + 1);
-
-    const label = document.createElement("span");
-    label.className = "wheel-legend-label";
-    label.textContent = option.label;
-
-    item.append(letter, label);
-    wheelLegend.append(item);
-  });
-}
-
-function clearWheelTimers() {
-  clearTimeout(wheelAutoTimer);
-  wheelAutoTimer = null;
-  clearTimeout(wheelFallbackTimer);
-  wheelFallbackTimer = null;
-  clearTimeout(wheelStopTimer);
-  wheelStopTimer = null;
-}
-
-function revealWheelWinner(winnerId) {
-  const winner = wheelOptions.find((option) => option.optionId === winnerId);
-  if (!winner) return;
-  wheelResult.textContent = `${winner.label} wins!`;
-  wheelResult.hidden = false;
-  wheelStatus.textContent = "The wheel has chosen.";
-  wheelLegend.querySelectorAll(".wheel-legend-item").forEach((item) => {
-    item.classList.toggle("is-winner", item.dataset.optionId === winnerId);
-  });
-}
-
-let wheelInerted = [];
-let wheelReturnFocus = null;
-
-function setWheelBackgroundInert(inert) {
-  if (inert) {
-    if (wheelInerted.length) return;
-    for (const child of document.body.children) {
-      if (child === wheelOverlay || child.inert) continue;
-      child.inert = true;
-      wheelInerted.push(child);
-    }
-    return;
-  }
-  for (const child of wheelInerted) child.inert = false;
-  wheelInerted = [];
-}
-
-function hideWheel() {
-  const returnFocus = wheelReturnFocus;
-  const focusWasInside = wheelOverlay.contains(document.activeElement);
-  wheelReturnFocus = null;
-  clearWheelTimers();
-  setWheelBackgroundInert(false);
-  wheelOverlay.hidden = true;
-  wheelIsOpen = false;
-  wheelRoundId = null;
-  wheelWinnerId = null;
-  wheelSpinBusy = false;
-  wheelOptions = [];
-  wheelSpinButton.hidden = true;
-  wheelResult.hidden = true;
-  wheelResult.textContent = "";
-  wheelLegend.replaceChildren();
-  wheelDisc.classList.remove("is-waiting");
-  wheelDisc.replaceChildren();
-  wheelDisc.style.transition = "none";
-  wheelDisc.style.transform = "rotate(0deg)";
-  if (focusWasInside && returnFocus && returnFocus.isConnected) returnFocus.focus();
-}
-
-function showWheel(round) {
-  if (!round.tieBreak || round.tieBreak.status === "done") {
-    hideWheel();
-    return;
-  }
-
-  const tiedOptions = round.results.winners
-    .map((optionId) => round.results.options.find((option) => option.optionId === optionId))
-    .filter(Boolean);
-  if (tiedOptions.length < 2) {
-    hideWheel();
-    return;
-  }
-
-  if (wheelRoundId !== round.id || !wheelIsOpen) {
-    clearWheelTimers();
-    wheelRoundId = round.id;
-    wheelIsOpen = true;
-    wheelWinnerId = null;
-    wheelSpinBusy = false;
-    wheelOptions = tiedOptions;
-    wheelTitle.textContent = "The room is split.";
-    wheelSubtitle.textContent = `One spin decides between ${formatList(tiedOptions.map((option) => option.label))}.`;
-    wheelSpinButton.hidden = true;
-    wheelResult.hidden = true;
-    wheelResult.textContent = "";
-    wheelLegend.replaceChildren();
-    renderWheelLegend(tiedOptions);
-    wheelDisc.replaceChildren(buildWheelSvg(tiedOptions));
-    wheelDisc.classList.remove("is-waiting");
-    wheelDisc.style.transition = "none";
-    wheelDisc.style.transform = "rotate(0deg)";
-    wheelOverlay.hidden = false;
-    wheelReturnFocus = document.activeElement;
-    setWheelBackgroundInert(true);
-    wheelPanel?.focus();
-    if (round.tieBreak.status === "ready") {
-      wheelStatus.textContent = "Starting the wheel…";
-      wheelAutoTimer = setTimeout(() => {
-        wheelAutoTimer = null;
-        spinWheel();
-      }, 900);
-    } else {
-      wheelStatus.textContent = "Spinning…";
-      wheelDisc.classList.add("is-waiting");
-    }
-  } else if (round.tieBreak.status === "spinning" && !wheelWinnerId) {
-    clearTimeout(wheelAutoTimer);
-    wheelAutoTimer = null;
-    wheelStatus.textContent = "Spinning…";
-    wheelDisc.classList.add("is-waiting");
-  }
-}
-
-async function spinWheel() {
-  if (!wheelIsOpen || wheelSpinBusy || wheelWinnerId) return;
-  const spinningRoundId = wheelRoundId;
-  clearTimeout(wheelAutoTimer);
-  wheelAutoTimer = null;
-  wheelSpinBusy = true;
-  wheelSpinButton.hidden = true;
-  wheelDisc.classList.remove("is-waiting");
-  wheelStatus.textContent = "Spinning…";
-
-  try {
-    const result = await api("/api/host/tiebreak/spin", { method: "POST", body: {} });
-    if (!wheelIsOpen || wheelRoundId !== spinningRoundId) return;
-    wheelWinnerId = result.winnerOptionId;
-    wheelDisc.classList.remove("is-waiting");
-    const index = wheelOptions.findIndex((option) => option.optionId === wheelWinnerId);
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      revealWheelWinner(wheelWinnerId);
-      wheelSpinBusy = false;
-      return;
-    }
-    const slice = 360 / wheelOptions.length;
-    const offset = 360 - ((index + 0.5) * slice) % 360;
-    const rotation = 360 * 6 + offset;
-
-    wheelDisc.style.transition = "none";
-    wheelDisc.style.transform = "rotate(0deg)";
-    void wheelDisc.offsetWidth;
-    wheelDisc.style.transition = `transform ${WHEEL_ANIMATION_MS}ms cubic-bezier(0.08, 0.82, 0.12, 1)`;
-    requestAnimationFrame(() => {
-      wheelDisc.style.transform = `rotate(${rotation}deg)`;
-    });
-
-    clearTimeout(wheelStopTimer);
-    wheelStopTimer = setTimeout(() => {
-      wheelStopTimer = null;
-      revealWheelWinner(wheelWinnerId);
-    }, WHEEL_ANIMATION_MS + 120);
-
-    wheelFallbackTimer = setTimeout(async () => {
-      wheelFallbackTimer = null;
-      try {
-        const payload = await api("/api/host/state");
-        if (payload?.state) applyState(payload.state, payload.rev);
-      } catch {
-        // The WebSocket state will catch up if this fails.
-      }
-    }, WHEEL_ANIMATION_MS + 3200);
-  } catch (error) {
-    if (!wheelIsOpen) return;
-    wheelSpinBusy = false;
-    wheelDisc.classList.remove("is-waiting");
-    wheelStatus.textContent = error?.message || "Could not spin the wheel.";
-    wheelSpinButton.hidden = false;
-    wheelSpinButton.textContent = "Try again";
-  }
-}
-
 function updateSessionControls(round) {
   const session = roundState?.session;
   const multi = Boolean(session && session.total > 1);
@@ -1375,137 +1054,10 @@ function showResults(round) {
   updateSessionControls(round);
 
   if (tieBreak && tieBreak.status !== "done") {
-    showWheel(round);
+    wheel.show(round);
   } else {
-    hideWheel();
+    wheel.hide();
   }
-}
-
-function updateSurveyTimer(survey) {
-  if (!survey) return;
-  if (survey.status === "closed") {
-    surveyTimer.textContent = "Closed";
-    return;
-  }
-  if (!survey.endsAt) {
-    surveyTimer.textContent = "Manual";
-    return;
-  }
-  const remaining = Math.max(0, survey.endsAt - (connection?.serverNow() ?? Date.now()));
-  surveyTimer.textContent = remaining > 0 ? `Closes in ${formatClock(remaining)}` : "Closing…";
-}
-
-function showSurvey(survey) {
-  setView("survey");
-  const closed = survey.status === "closed";
-  surveyStageEyebrow.textContent = closed ? "Survey closed" : "Live survey";
-  surveyStageTitle.textContent = survey.title || "Room Check survey";
-  const totalRespondents = survey.counts?.totalRespondents || 0;
-  surveyTotal.textContent = formatVoteCount(totalRespondents);
-  surveyTotalLabel.textContent = `${pluralize(totalRespondents, "person", "people")} answered`;
-  surveyFinishButton.hidden = closed;
-  surveyResultsButton.hidden = !closed || !survey.results;
-  surveyBackButton.textContent = closed ? "Back to setup" : "Start over";
-  surveyFootnote.textContent = closed
-    ? "Final response counts. The audience sees the results on /join."
-    : "Counts update as people answer. No answer breakdown is shown here.";
-  surveyStage.classList.toggle("is-closed", closed);
-  surveyQrPanel.hidden = closed;
-  if (joinUrl) {
-    surveyQr.src = qrImageUrl(joinUrl);
-    surveyUrl.textContent = joinUrl.replace(/^https?:\/\//, "");
-  }
-  updateSurveyTimer(survey);
-
-  surveyQuestionList.replaceChildren();
-  survey.questions.forEach((question, index) => {
-    const count = survey.counts?.questions?.[question.id] || 0;
-    const row = document.createElement("div");
-    row.className = "survey-question-row";
-
-    const number = document.createElement("span");
-    number.className = "survey-question-number";
-    number.textContent = String(index + 1).padStart(2, "0");
-
-    const copy = document.createElement("div");
-    copy.className = "survey-question-copy";
-    const label = document.createElement("strong");
-    label.textContent = question.question;
-    const meta = document.createElement("span");
-    meta.textContent = `${formatVoteCount(count)} ${pluralize(count, "person", "people")} answered`;
-    copy.append(label, meta);
-    if (question.customOptions?.length) {
-      const custom = document.createElement("span");
-      custom.className = "survey-custom-options";
-      custom.textContent = `Added: ${question.customOptions.map((option) => option.label).join(", ")}`;
-      copy.append(custom);
-    }
-
-    const countLabel = document.createElement("strong");
-    countLabel.className = "survey-question-count";
-    countLabel.textContent = formatVoteCount(count);
-
-    row.append(number, copy, countLabel);
-    surveyQuestionList.append(row);
-  });
-}
-
-function showSurveyResults(index = surveyResultsIndex) {
-  const survey = roundState?.survey;
-  const results = survey?.results;
-  if (!results?.length) {
-    if (survey) showSurvey(survey);
-    return;
-  }
-  surveyResultsIndex = Math.min(Math.max(index, 0), results.length - 1);
-  const result = results[surveyResultsIndex];
-  setView("surveyResults");
-  surveyResultsQuestion.textContent = result.question;
-  surveyResultsIndexLabel.textContent = `${surveyResultsIndex + 1} / ${results.length}`;
-  const respondents = survey.counts?.totalRespondents || 0;
-  surveyResultsTotal.textContent = `${formatVoteCount(result.total)} ${pluralize(result.total, "answer")} · ${formatVoteCount(respondents)} ${pluralize(respondents, "person", "people")}`;
-  surveyResultsPrev.disabled = surveyResultsIndex === 0;
-  surveyResultsNext.disabled = surveyResultsIndex >= results.length - 1;
-
-  surveyResultBars.replaceChildren();
-  surveyResultBars.classList.toggle("is-many", result.options.length > 4);
-  const ordered = [...result.options].sort((a, b) => b.count - a.count);
-  ordered.forEach((option, optionIndex) => {
-    const row = document.createElement("div");
-    row.className = "host-result";
-    row.dataset.color = option.color || "lime";
-    row.style.setProperty("--i", String(optionIndex));
-
-    const top = document.createElement("div");
-    top.className = "host-result-top";
-    const rank = document.createElement("span");
-    rank.className = "result-rank";
-    rank.textContent = String(optionIndex + 1).padStart(2, "0");
-    const label = document.createElement("span");
-    label.className = "result-label";
-    label.textContent = option.label;
-    const percent = document.createElement("span");
-    percent.className = "result-percent";
-    percent.textContent = `${option.percent}%`;
-    const count = document.createElement("span");
-    count.className = "result-count";
-    count.textContent = `${formatVoteCount(option.count)} ${pluralize(option.count, "vote")}`;
-    top.append(rank, label, percent, count);
-
-    const track = document.createElement("div");
-    track.className = "host-result-track";
-    const fill = document.createElement("span");
-    fill.className = "host-result-fill";
-    track.append(fill);
-    row.append(top, track);
-    surveyResultBars.append(row);
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        row.style.setProperty("--bar-width", `${option.percent}%`);
-      });
-    });
-  });
 }
 
 let lastStateRev = 0;
@@ -1522,10 +1074,10 @@ function applyState(state, rev = 0) {
   endPresentationButton.hidden = !presentationLive;
   endSessionButton.hidden = false;
   endSessionButton.textContent = presentationLive && interactionVisible ? "End interaction" : "End session";
-  if (connection) connection.syncServerTime(state);
+  hostLink.get()?.syncServerTime(state);
 
   if (state.survey) {
-    hideWheel();
+    wheel.hide();
     sessionEndedNotice.hidden = true;
     roundState = state;
     if (
@@ -1533,9 +1085,9 @@ function applyState(state, rev = 0) {
       state.survey.status === "closed" &&
       state.survey.results
     ) {
-      showSurveyResults(surveyResultsIndex);
+      surveyView.showResults(surveyView.currentIndex());
     } else {
-      showSurvey(state.survey);
+      surveyView.show(state.survey);
     }
     return;
   }
@@ -1554,14 +1106,14 @@ function applyState(state, rev = 0) {
     if (state.closed) {
       roundState = state;
       sessionEndedNotice.hidden = false;
-      hideWheel();
+      wheel.hide();
       populateSetup();
       setView("setup");
       return;
     }
     sessionEndedNotice.hidden = true;
 
-    hideWheel();
+    wheel.hide();
 
     if (
       currentView === "boot" ||
@@ -1582,7 +1134,7 @@ function applyState(state, rev = 0) {
   }
 
   if (round.mode === "hands") {
-    hideWheel();
+    wheel.hide();
     sessionEndedNotice.hidden = true;
     roundState = state;
     lastRound = round;
@@ -1593,7 +1145,7 @@ function applyState(state, rev = 0) {
   const isNewReveal = round.status === "revealed" && previousStatus === "open";
 
   if (round.status === "open") {
-    hideWheel();
+    wheel.hide();
     sessionEndedNotice.hidden = true;
     roundState = state;
     lastRound = round;
@@ -1621,7 +1173,7 @@ function startClock() {
   stopClock();
   clockTimer = setInterval(() => {
     if (roundState?.survey) {
-      updateSurveyTimer(roundState.survey);
+      surveyView.updateTimer(roundState.survey);
       return;
     }
     if (roundState?.round?.status === "open" && roundState?.round?.mode !== "hands") {
@@ -1648,7 +1200,7 @@ function updateTimer(round) {
     return;
   }
 
-  const remaining = Math.max(0, round.endsAt - connection.serverNow());
+  const remaining = Math.max(0, round.endsAt - hostLink.get().serverNow());
   const total = Math.max(1, round.durationSec * 1000);
   const fraction = Math.min(1, remaining / total);
   timerDial.classList.remove("is-manual");
@@ -1988,61 +1540,14 @@ function toggleFullscreen() {
   });
 }
 
-function connectHostSocket() {
-  if (connection) connection.close();
-  connection = new LiveConnection({
-    role: "host",
-    onState: (state, you, rev) => applyState(state, rev),
-    onStatus(status) {
-      renderConnection(
-        hostConnection,
-        hostConnectionLabel,
-        status,
-        status === "online" ? "Connected" : status === "offline" ? "Reconnecting" : "Connecting",
-      );
-      if (status === "online") {
-        stopHostPolling();
-      } else {
-        startHostPolling();
-      }
-    },
-  });
-}
-
-async function pollHostState() {
-  if (hostPollBusy) return;
-  hostPollBusy = true;
-  try {
-    const payload = await api("/api/host/state");
-    if (payload?.state) applyState(payload.state, payload.rev);
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 401) {
-      handleAuthFailure();
-    }
-  } finally {
-    hostPollBusy = false;
-  }
-}
-
-function startHostPolling() {
-  if (hostPollTimer) return;
-  pollHostState();
-  hostPollTimer = setInterval(pollHostState, 3000);
-}
-
-function stopHostPolling() {
-  clearInterval(hostPollTimer);
-  hostPollTimer = null;
-}
-
 async function enterConsole() {
   const stateResponse = await api("/api/host/state");
   loginView.hidden = true;
   hostApp.hidden = false;
   await loadConfig();
-  connectHostSocket();
+  hostLink.connect();
   applyState(stateResponse.state, stateResponse.rev);
-  loadUpdateNotice();
+  updateNoticeView.load();
   startClock();
   if (nextPath) {
     location.replace(nextPath);
@@ -2055,36 +1560,13 @@ async function enterConsole() {
   }
 }
 
-async function loadUpdateNotice() {
-  if (!updateNotice || !updateNoticeTitle || !updateNoticeCopy) return;
-  try {
-    const payload = await api("/api/update");
-    const update = payload?.update;
-    if (!update?.updateAvailable || !update.latestVersion) {
-      updateNotice.hidden = true;
-      return;
-    }
-    if (localStorage.getItem(UPDATE_DISMISSED_KEY) === update.latestVersion) {
-      updateNotice.hidden = true;
-      return;
-    }
-    updateNotice.dataset.version = update.latestVersion;
-    updateNoticeTitle.textContent = `Room Check ${update.latestVersion} is available.`;
-    updateNoticeCopy.textContent =
-      "A newer release is ready. Review the update instructions before changing this install.";
-    updateNotice.hidden = false;
-  } catch {
-    updateNotice.hidden = true;
-  }
-}
-
 async function init() {
   await loadTheme();
   let auth;
   try {
     auth = await api("/api/host/me");
   } catch {
-    showAuth("login", "Could not reach the server. Refresh this page to try again.");
+    authView.show("login", "Could not reach the server. Refresh this page to try again.");
     return;
   }
 
@@ -2094,29 +1576,20 @@ async function init() {
       return;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        showAuth("login");
+        authView.show("login");
         return;
       }
-      showAuth("login", "Could not load interactions. Refresh to try again.");
+      authView.show("login", "Could not load interactions. Refresh to try again.");
       return;
     }
   }
 
-  showAuth(auth.configured ? "login" : "setup");
+  authView.show(auth.configured ? "login" : "setup");
 }
 
 initCustomizer();
 
-updateDismiss?.addEventListener("click", () => {
-  if (updateNotice?.dataset.version) {
-    try {
-      localStorage.setItem(UPDATE_DISMISSED_KEY, updateNotice.dataset.version);
-    } catch {
-      // Dismissal is a convenience; storage may be unavailable.
-    }
-  }
-  if (updateNotice) updateNotice.hidden = true;
-});
+updateNoticeView.bindDismiss();
 
 loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -2140,9 +1613,9 @@ loginForm.addEventListener("submit", async (event) => {
     await enterConsole();
   } catch (error) {
     if (error.code === "setup_required") {
-      showAuth("setup", "This host needs a password first. Find the setup code in your terminal.");
+      authView.show("setup", "This host needs a password first. Find the setup code in your terminal.");
     } else if (error.code === "already_configured") {
-      showAuth("login", "The host password is already configured.");
+      authView.show("login", "The host password is already configured.");
     } else {
       loginError.textContent = error.message || "That password is not right.";
       loginError.hidden = false;
@@ -2207,14 +1680,11 @@ authSetupForm.addEventListener("submit", async (event) => {
         password: newPasswordInput.value,
       },
     });
-    if (connection) {
-      connection.close();
-      connection = null;
-    }
+    hostLink.close();
     await enterConsole();
   } catch (error) {
     if (error.code === "already_configured") {
-      showAuth("login", "The host password is already set. Enter it to continue.");
+      authView.show("login", "The host password is already set. Enter it to continue.");
     } else {
       authSetupError.textContent = error.message || "Could not create the password. Try again.";
       authSetupError.hidden = false;
@@ -2352,13 +1822,13 @@ $("#copy-link-button").addEventListener("click", async () => {
 });
 
 revealButton.addEventListener("click", revealResults);
-wheelSpinButton.addEventListener("click", spinWheel);
+wheelSpinButton.addEventListener("click", wheel.spin);
 wheelOverlay.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && wheelIsOpen && !wheelSpinBusy) {
+  if (event.key === "Escape" && wheel.isOpen() && !wheel.isBusy()) {
     event.preventDefault();
-    hideWheel();
+    wheel.hide();
   }
-  if (event.key !== "Tab" || !wheelIsOpen) return;
+  if (event.key !== "Tab" || !wheel.isOpen()) return;
   const focusable = Array.from(
     wheelOverlay.querySelectorAll("button:not(:disabled), [href], input:not(:disabled)"),
   ).filter((element) => element.getClientRects().length > 0);
@@ -2381,18 +1851,17 @@ nextQuestionButton.addEventListener("click", nextSessionQuestion);
 surveyFinishButton.addEventListener("click", finishSurvey);
 surveyBackButton.addEventListener("click", surveyBackToSetup);
 surveyResultsButton.addEventListener("click", () => {
-  surveyResultsIndex = 0;
-  showSurveyResults(0);
+  surveyView.resetResults();
+  surveyView.showResults(0);
 });
 surveyResultsPrev.addEventListener("click", () => {
-  if (surveyResultsIndex > 0) showSurveyResults(surveyResultsIndex - 1);
+  surveyView.previousResult();
 });
 surveyResultsNext.addEventListener("click", () => {
-  const total = roundState?.survey?.results?.length || 0;
-  if (surveyResultsIndex < total - 1) showSurveyResults(surveyResultsIndex + 1);
+  surveyView.nextResult();
 });
 surveyResultsBack.addEventListener("click", () => {
-  if (roundState?.survey) showSurvey(roundState.survey);
+  if (roundState?.survey) surveyView.show(roundState.survey);
 });
 fullscreenButton.addEventListener("click", toggleFullscreen);
 
@@ -2403,9 +1872,9 @@ $("#lock-button").addEventListener("click", async () => {
     // Lock the UI regardless.
   }
   allowUnload = true;
-  if (connection) connection.close();
+  hostLink.close();
   stopClock();
-  stopHostPolling();
+  hostLink.stopPolling();
   location.reload();
 });
 
@@ -2500,9 +1969,9 @@ document.addEventListener("fullscreenchange", () => {
 });
 
 window.addEventListener("beforeunload", (event) => {
-  if (connection) connection.close();
+  hostLink.close();
   stopClock();
-  stopHostPolling();
+  hostLink.stopPolling();
   clearTimeout(qrTimer);
   clearTimeout(saveDraftTimer);
   const liveRound = roundState?.round?.status === "open";

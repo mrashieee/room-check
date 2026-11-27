@@ -666,7 +666,13 @@ server/
 ├── domain.mjs             validation, results, projections and stored-state normalizers
 ├── routes.mjs             public, presentation and interaction HTTP routes
 ├── update.mjs             GitHub release check
-└── errors.mjs             HttpError
+├── errors.mjs             HttpError
+├── runtime.mjs            live state and saved palettes
+├── events.mjs             revision counter and broadcast scheduler
+├── view.mjs               public state projections
+├── persistence.mjs        atomic state/palette writes and restore
+├── presentation.mjs       deck lifecycle and slide storage
+└── interactions.mjs       poll, hands, survey and tie-break transitions
 state-machines.mjs         pure room/interaction phase contract
 public/
 ├── player.html             audience join page
@@ -675,6 +681,13 @@ public/
 ├── interactions.js         interaction setup, live stages and results
 ├── common.js               shared client helpers
 ├── join-url.js             pure LAN/custom-domain audience link chooser
+├── host-lib/
+│   ├── auth-view.js        login/setup surface
+│   ├── connection.js       host WebSocket and polling
+│   ├── draft.js            draft and JSON import helpers
+│   ├── survey.js           survey stage/results view
+│   ├── update-notice.js    update banner
+│   └── wheel.js            tie-breaker wheel
 ├── theme-config.js         palettes, validation, theme variables
 ├── theme.js                applies theme, logo and favicon
 ├── customizer.js           host-only theme customiser

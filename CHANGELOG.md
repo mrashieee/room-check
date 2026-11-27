@@ -19,7 +19,8 @@ All notable changes to Room Check are documented here.
 - Every state-bearing response includes a revision so action responses cannot be overwritten by stale polls or WebSockets
 - Interaction and room derivation lives in `state-machines.mjs`; legacy multi-question session state is deprecated
 - Added `POST /api/host/end-room` and `POST /api/host/survey/close`; `POST /api/host/end` remains compatible
-- Split the server into `server/config.mjs`, `server/domain.mjs`, `server/update.mjs`, `server/routes.mjs` and `server/errors.mjs`
+- Split the server into `server/config.mjs`, `domain.mjs`, `routes.mjs`, `update.mjs`, `errors.mjs`, `runtime.mjs`, `events.mjs`, `view.mjs`, `persistence.mjs`, `presentation.mjs` and `interactions.mjs`
+- Split host-console features into `public/host-lib/` for draft/import, auth view, connection, survey, update notice and tie-breaker wheel
 - LAN and custom-domain host consoles now build the audience link with `/join` instead of the site root
 - `PUBLIC_URL=https` no longer forces Secure cookies when the host opened a local HTTP URL
 - Logout now rotates the host session id and invalidates copied cookies immediately

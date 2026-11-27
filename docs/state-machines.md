@@ -433,8 +433,12 @@ warning). The smoke suite now ends a closed survey through the real host UI and
 confirms the audience reaches `/thanks`.
 
 The server is split into `server/config.mjs`, `server/domain.mjs`,
-`server/update.mjs`, `server/routes.mjs` and `server/errors.mjs`; `server.mjs`
-keeps live state, transitions, persistence, auth and realtime orchestration.
+`server/routes.mjs`, `server/update.mjs`, `server/errors.mjs`,
+`server/runtime.mjs`, `server/events.mjs`, `server/view.mjs`,
+`server/persistence.mjs`, `server/presentation.mjs` and
+`server/interactions.mjs`; `server.mjs` is the composition root plus auth,
+HTTP and realtime orchestration. The host console's self-contained pieces live
+under `public/host-lib/`.
 
 ---
 
