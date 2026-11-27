@@ -74,6 +74,9 @@ const sessionCount = $("#session-count");
 const questionList = $("#question-list");
 const addQuestionButton = $("#add-question");
 const removeQuestionButton = $("#remove-question");
+const questionEditorNav = $("#question-editor-nav");
+const questionPrevButton = $("#question-prev");
+const questionNextButton = $("#question-next");
 const questionEditorLabel = $("#question-editor-label");
 const questionEditorHead = $(".question-editor-head");
 const questionTimerField = $("#question-timer-field");
@@ -288,6 +291,17 @@ function normalizeQuestionDrafts(rawQuestions, fallback = null) {
   return [defaultQuestionDraft()];
 }
 
+function isMultiQuestionMode() {
+  return readMode() === "poll" && multiQuestionToggle.checked;
+}
+
+function focusQuestionInput() {
+  requestAnimationFrame(() => {
+    questionInput.focus();
+    questionInput.select();
+  });
+}
+
 function captureActiveQuestion() {
   const current = draftQuestions[activeQuestionIndex];
   if (!current) return;
@@ -367,10 +381,18 @@ function loadActiveQuestion() {
 
 function updateQuestionBuilder() {
   if (!questionList || !sessionCount || !questionEditorLabel) return;
+  const multi = isMultiQuestionMode();
+  const last = activeQuestionIndex >= draftQuestions.length - 1;
   sessionCount.textContent = `${draftQuestions.length} ${pluralize(draftQuestions.length, "question")}`;
   questionEditorLabel.textContent = `Editing question ${activeQuestionIndex + 1} of ${draftQuestions.length}`;
   removeQuestionButton.disabled = draftQuestions.length <= 1;
   addQuestionButton.disabled = draftQuestions.length >= MAX_QUESTIONS;
+  if (questionEditorNav) questionEditorNav.hidden = !multi;
+  if (questionPrevButton) questionPrevButton.disabled = activeQuestionIndex <= 0;
+  if (questionNextButton) {
+    questionNextButton.disabled = last && draftQuestions.length >= MAX_QUESTIONS;
+    questionNextButton.textContent = last ? "Add question" : "Next question";
+  }
 
   questionList.replaceChildren();
   draftQuestions.forEach((question, index) => {
@@ -406,12 +428,13 @@ function updateQuestionBuilder() {
   syncModeUI();
 }
 
-function switchQuestion(index) {
+function switchQuestion(index, { focus = false } = {}) {
   if (index === activeQuestionIndex || index < 0 || index >= draftQuestions.length) return;
   captureActiveQuestion();
   activeQuestionIndex = index;
   loadActiveQuestion();
   saveDraft();
+  if (focus) focusQuestionInput();
 }
 
 function addQuestion() {
@@ -421,7 +444,7 @@ function addQuestion() {
   activeQuestionIndex = draftQuestions.length - 1;
   loadActiveQuestion();
   saveDraft();
-  questionInput.focus();
+  focusQuestionInput();
 }
 
 function removeActiveQuestion() {
@@ -430,6 +453,7 @@ function removeActiveQuestion() {
   activeQuestionIndex = Math.min(activeQuestionIndex, draftQuestions.length - 1);
   loadActiveQuestion();
   saveDraft();
+  focusQuestionInput();
 }
 
 const IMPORT_DURATIONS = new Set([0, 30, 60, 90, 120]);
@@ -607,6 +631,7 @@ function syncModeUI() {
   const mode = readMode();
   const hands = mode === "hands";
   const multi = !hands && multiQuestionToggle.checked;
+  if (questionEditorNav) questionEditorNav.hidden = !multi;
   setupForm.dataset.mode = mode;
   $$(".poll-only", setupForm).forEach((element) => {
     element.hidden = hands;
@@ -621,12 +646,11 @@ function syncModeUI() {
     : multi
       ? "Build a run of poll questions. The host reveals each result and moves the room on."
       : "Ask one question, collect votes, then reveal the results.";
-  const count = multi ? draftQuestions.length || 1 : 1;
   startButtonLabel.textContent = hands
     ? "Open live hands"
     : multi
-      ? `Start ${count}-question survey`
-      : "Open the room";
+      ? "Start survey"
+      : "Start question";
   setupSubmitNote.textContent = hands
     ? "The raised-hand button goes live instantly. Keep this tab projected."
     : multi
@@ -643,6 +667,18 @@ function normalizeOptions(labels) {
     }
     return { label: "" };
   });
+}
+
+function removeOptionAt(index) {
+  if (options.length <= 2 || index < 0 || index >= options.length) return;
+  options.splice(index, 1);
+  renderOptionEditor(Math.max(0, index - 1));
+  if (draftQuestions[activeQuestionIndex]) {
+    draftQuestions[activeQuestionIndex].options = options.map((option) => option.label);
+  }
+  updateQuestionBuilder();
+  debounceSaveDraft();
+  updateAddOptionState();
 }
 
 function renderOptionEditor(focusIndex = null) {
@@ -667,6 +703,9 @@ function renderOptionEditor(focusIndex = null) {
     input.placeholder = `Answer ${index + 1}`;
     input.autocomplete = "off";
     input.setAttribute("aria-label", `Answer ${index + 1}`);
+    input.addEventListener("focus", () => {
+      if (input.value) input.select();
+    });
     input.addEventListener("input", () => {
       options[index].label = input.value;
       if (draftQuestions[activeQuestionIndex]) {
@@ -675,26 +714,51 @@ function renderOptionEditor(focusIndex = null) {
       updateQuestionBuilder();
       debounceSaveDraft();
     });
+    input.addEventListener("keydown", (event) => {
+      const inputs = Array.from(optionEditor.querySelectorAll("input"));
+      const currentIndex = inputs.indexOf(input);
+      if (event.altKey && (event.key === "Delete" || event.key === "Backspace")) {
+        event.preventDefault();
+        removeOptionAt(index);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      if (event.shiftKey && currentIndex > 0) {
+        event.preventDefault();
+        const previous = inputs[currentIndex - 1];
+        previous.focus();
+        previous.select();
+        return;
+      }
+      if (event.shiftKey || currentIndex !== inputs.length - 1) {
+        if (!event.shiftKey && currentIndex < inputs.length - 1) {
+          event.preventDefault();
+          const next = inputs[currentIndex + 1];
+          next.focus();
+          next.select();
+        }
+        return;
+      }
+      event.preventDefault();
+      if (isMultiQuestionMode()) {
+        const target = activeQuestionIndex > 0 ? questionPrevButton : questionNextButton;
+        if (target && !target.disabled && !target.hidden) target.focus();
+      } else if (!addOptionButton.disabled) {
+        addOptionButton.focus();
+      }
+    });
 
     const remove = document.createElement("button");
     remove.className = "remove-option";
     remove.type = "button";
+    remove.tabIndex = -1;
     remove.disabled = options.length <= 2;
     remove.setAttribute("aria-label", `Remove answer ${index + 1}`);
-    remove.title = options.length <= 2 ? "Keep at least two answers" : "Remove answer";
+    remove.setAttribute("aria-keyshortcuts", "Alt+Delete");
+    remove.title = options.length <= 2 ? "Keep at least two answers" : "Remove answer (Alt+Delete)";
     remove.innerHTML =
       '<svg viewBox="0 0 20 20"><path d="M6 6l8 8M14 6l-8 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path></svg>';
-    remove.addEventListener("click", () => {
-      if (options.length <= 2) return;
-      options.splice(index, 1);
-      renderOptionEditor(Math.max(0, index - 1));
-      if (draftQuestions[activeQuestionIndex]) {
-        draftQuestions[activeQuestionIndex].options = options.map((option) => option.label);
-      }
-      updateQuestionBuilder();
-      debounceSaveDraft();
-      updateAddOptionState();
-    });
+    remove.addEventListener("click", () => removeOptionAt(index));
 
     row.append(badge, input, remove);
     optionEditor.append(row);
@@ -2162,6 +2226,9 @@ authSetupForm.addEventListener("submit", async (event) => {
 });
 
 setupForm.addEventListener("submit", startRound);
+questionInput.addEventListener("focus", () => {
+  if (questionInput.value) questionInput.select();
+});
 questionInput.addEventListener("input", () => {
   updateQuestionCount();
   if (draftQuestions[activeQuestionIndex]) {
@@ -2227,6 +2294,44 @@ addOptionButton.addEventListener("click", () => {
 
 addQuestionButton.addEventListener("click", addQuestion);
 removeQuestionButton.addEventListener("click", removeActiveQuestion);
+questionPrevButton.addEventListener("click", () => {
+  switchQuestion(activeQuestionIndex - 1, { focus: true });
+});
+questionNextButton.addEventListener("click", () => {
+  if (activeQuestionIndex < draftQuestions.length - 1) {
+    switchQuestion(activeQuestionIndex + 1, { focus: true });
+  } else {
+    addQuestion();
+  }
+});
+function moveQuestionAction(event) {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const buttons = [questionPrevButton, questionNextButton, removeQuestionButton].filter(
+    (button) => button && !button.hidden && !button.disabled,
+  );
+  if (!buttons.length) return;
+  const current = buttons.indexOf(document.activeElement);
+  if (current === -1) return;
+  let next = current;
+  if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+    next = Math.min(buttons.length - 1, current + 1);
+  } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+    next = Math.max(0, current - 1);
+  } else if (event.key === "Home") {
+    next = 0;
+  } else if (event.key === "End") {
+    next = buttons.length - 1;
+  } else {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  buttons[next].focus();
+}
+
+for (const button of [questionPrevButton, questionNextButton, removeQuestionButton]) {
+  button?.addEventListener("keydown", moveQuestionAction);
+}
 
 joinUrlInput.addEventListener("input", scheduleJoinUrlUpdate);
 joinUrlInput.addEventListener("blur", () => {

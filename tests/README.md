@@ -51,7 +51,7 @@ The test starts a temporary Room Check server on a free local port with a throwa
 - projector next/previous, fit, rotate, deck/resume, End presentation and display-bar end
 - controller token pairing, password pairing, fit, rotate, slide jump and slide controls
 - poll add/remove, vote, vote change, write-in and write-in disable toggle
-- per-question write-in flags through the host survey builder
+- per-question write-in flags and keyboard question navigation through the host survey builder
 - reveal, Live Hands raise/lower/re-raise, survey back/next and results
 - End interaction from the host console and projector, with the audience returning to the presentation screen
 - closing a survey, then End session, with the audience reaching `/thanks` instead of remaining on stale results

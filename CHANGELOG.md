@@ -32,6 +32,8 @@ All notable changes to Room Check are documented here.
 - Survey finish now stays in the host console instead of jumping to `/thanks-host` while the deck is still live
 - The controller explains closed-survey results; the audience moves focus to the new screen heading
 - Hidden projector, controller and landing tabs pause polling
+- Question and answer fields now select existing text on focus, Tab between answer boxes, and use bottom Previous/Add/Remove question controls with arrow-key navigation in multi-question mode
+- The primary start action now reads “Start question” or “Start survey” as one control
 - Fixed the audience hands toggle going stale when a direct action response shared a revision with the WebSocket snapshot
 - Added a saved-palette delete control and a projector loading state
 - Added cross-platform syntax-check and isolated-dev scripts

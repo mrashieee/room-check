@@ -1960,6 +1960,19 @@ label.button {
   font-weight: 600;
 }
 
+.question-editor-actions,
+.question-editor-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+}
+
+.question-editor-actions {
+  margin: 2px 0 18px;
+}
+
 .question-editor-head .text-button:disabled {
   cursor: not-allowed;
   opacity: 0.4;

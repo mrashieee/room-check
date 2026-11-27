@@ -277,7 +277,6 @@
 
               <div class="question-editor-head poll-only">
                 <span id="question-editor-label">Editing question 1 of 1</span>
-                <button class="text-button text-button--muted" id="remove-question" type="button">Remove question</button>
               </div>
 
               <div class="field">
@@ -298,6 +297,19 @@
                   <span aria-hidden="true">+</span> Add another answer
                 </button>
               </fieldset>
+
+              <div
+                class="question-editor-actions"
+                id="question-editor-nav"
+                role="toolbar"
+                aria-label="Question actions"
+                aria-orientation="horizontal"
+                hidden
+              >
+                <button class="text-button" id="question-prev" type="button">Previous question</button>
+                <button class="text-button" id="question-next" type="button">Add question</button>
+                <button class="text-button text-button--muted" id="remove-question" type="button">Remove question</button>
+              </div>
 
               <fieldset class="field field--timer poll-only" id="question-timer-field">
                 <legend class="field-label">Voting window</legend>
@@ -345,7 +357,7 @@
 
               <div class="setup-submit-row">
                 <button class="button button--primary button--large" id="start-button" type="submit">
-                  <span id="start-button-label">Open the room</span>
+                  <span id="start-button-label">Start question</span>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
                 </button>
                 <p class="microcopy" id="setup-submit-note">The QR code goes live instantly.<br />Keep this tab projected.</p>

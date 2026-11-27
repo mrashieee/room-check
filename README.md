@@ -619,6 +619,7 @@ A GitHub Actions workflow runs syntax checks, the version check, the unit tests 
 ### Accessibility
 
 - Skip links and visible focus outlines are built in.
+- Question and answer fields select existing text on focus, Tab between answer boxes, and expose Previous/Add/Remove question controls at the bottom with arrow-key navigation in multi-question mode.
 - The theme customiser traps focus, restores focus on close and makes the background inert.
 - Reduced-motion preferences disable non-essential animation and transitions.
 

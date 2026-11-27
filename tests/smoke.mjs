@@ -794,6 +794,44 @@ async function main() {
       null,
       { timeout: 10_000 },
     );
+    await hostPage.locator("#option-editor input").last().focus();
+    await hostPage.keyboard.press("Tab");
+    assert.equal(
+      await hostPage.evaluate(() => document.activeElement?.id),
+      "question-next",
+      "last answer should Tab to the next/add-question control",
+    );
+    await hostPage.keyboard.press("Enter");
+    await hostPage.waitForFunction(
+      () => document.querySelector("#question-editor-label")?.textContent?.includes("2 of 2"),
+      null,
+      { timeout: 10_000 },
+    );
+    await hostPage.locator("#option-editor input").last().focus();
+    await hostPage.keyboard.press("Tab");
+    assert.equal(
+      await hostPage.evaluate(() => document.activeElement?.id),
+      "question-prev",
+      "last answer should offer the previous-question action",
+    );
+    await hostPage.keyboard.press("ArrowRight");
+    assert.equal(
+      await hostPage.evaluate(() => document.activeElement?.id),
+      "question-next",
+      "arrow keys should move across question actions",
+    );
+    await hostPage.keyboard.press("ArrowLeft");
+    assert.equal(
+      await hostPage.evaluate(() => document.activeElement?.id),
+      "question-prev",
+      "arrow keys should move back across question actions",
+    );
+    await hostPage.keyboard.press("Enter");
+    await hostPage.waitForFunction(
+      () => document.querySelector("#question-editor-label")?.textContent?.includes("1 of 2"),
+      null,
+      { timeout: 10_000 },
+    );
     await hostPage.click("#start-button");
     await waitVisible(hostPage.locator("#survey-stage"), 15_000);
     await waitVisible(audiencePage.locator("#screen-survey"), 15_000);
