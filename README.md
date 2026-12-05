@@ -12,9 +12,15 @@
   <img alt="Tunnel ready" src="https://img.shields.io/badge/audience-tunnel--ready-72dff2?style=for-the-badge&amp;labelColor=101210" />
 </p>
 
+<p align="center">
+  <img src="./docs/room-check-promo.png" alt="Room Check promotional image: projector slides, live audience polls and phone voting, offline-first and tunnel-ready" width="100%" />
+</p>
+
 Room Check is a self-hosted presenter assistant for the room in front of you and the audience joining from somewhere else. Build a slide deck, show it on the projector, control it from your phone, and let the audience join by QR for silent prompts, polls, hands and surveys.
 
 It is **offline-first**: the presenter laptop owns the slides and the presentation state. Audience screens do not display the deck or a live video stream. When people are not on the same network, the app uses a temporary Cloudflare tunnel for the web page, API and WebSocket updates — not for video.
+
+<p align="center"><sub>Real screens from a local session.</sub></p>
 
 <table align="center">
   <tr>
