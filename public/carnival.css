@@ -31,9 +31,8 @@
   --color-rule: #2f6f5e;
   --color-accent: #39745a;
   --color-accent-2: #2f6f5e;
-  --color-accent-ink: #f6ecd7;
+  --color-accent-ink: var(--color-paper);
   --color-focus: #2f6f5e;
-  --color-accent-ink: var(--color-ink);
   --color-shadow: var(--color-ink);
   --mono-black: oklch(16% 0 0);
   --mono-white: oklch(99% 0 0);
