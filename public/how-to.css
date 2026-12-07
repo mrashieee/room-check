@@ -264,11 +264,17 @@
   color: var(--color-ink);
   box-shadow: 5px 5px 0 var(--color-shadow);
   text-decoration: none;
-  transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease,
+    background 120ms ease,
+    color 120ms ease;
 }
 
-.how-to-choice:hover {
-  background: var(--color-paper);
+.how-to-choice:hover,
+.how-to-choice:focus-visible {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
   box-shadow: 8px 8px 0 var(--color-shadow);
   transform: translate(-2px, -2px);
 }
@@ -278,8 +284,10 @@
   color: var(--color-accent-ink);
 }
 
-.how-to-choice--green:hover {
+.how-to-choice--green:hover,
+.how-to-choice--green:focus-visible {
   background: var(--color-accent-2);
+  color: var(--color-accent-ink);
 }
 
 .how-to-choice-kicker {
