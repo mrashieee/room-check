@@ -40,8 +40,20 @@
 }
 
 .landing-intro .lede {
-  max-width: 48ch;
+  max-width: 58ch;
   margin-top: 18px;
+}
+
+.landing-guide {
+  margin-top: 16px;
+  font-size: 14px;
+}
+
+.landing-guide a {
+  color: var(--color-accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
 
 .landing-options {

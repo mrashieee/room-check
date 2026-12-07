@@ -4,6 +4,11 @@ All notable changes to Room Check are documented here.
 
 ## Unreleased
 
+### Added
+
+- Add a public `/how-to` guide with real screenshots and plain-language steps for hosts and audiences
+- Add a short introduction and guide link to the host landing page
+
 ### Fixed
 
 - Ending a session after a survey was already closed now ends the room instead of silently doing nothing
