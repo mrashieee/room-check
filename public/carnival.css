@@ -269,6 +269,23 @@ h1 {
   padding: 18px clamp(18px, 4vw, 48px) 16px;
 }
 
+.site-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .site-header-actions {
+    gap: 6px;
+  }
+
+  .site-header-actions .text-button {
+    font-size: 12px;
+  }
+}
+
 .host-header {
   padding: 16px clamp(18px, 4vw, 48px);
 }

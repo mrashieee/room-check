@@ -169,6 +169,10 @@ async function main() {
     trackPage(hostPage, "host");
 
     console.log("1/15 protected landing");
+    await hostPage.goto(server.base + "/how-to", { waitUntil: "domcontentloaded" });
+    assert.match(await text(hostPage.locator("h1").first()), /How to use/i);
+    assert.equal(await hostPage.locator(".how-to-step").count(), 4);
+    assert.equal(await hostPage.locator('a[href="/"]').count() > 0, true);
     await hostPage.goto(server.base + "/", { waitUntil: "domcontentloaded" });
     await waitVisible(hostPage.locator("#auth-setup-form"));
     assert.match(hostPage.url(), /\/interactions\?next=\/$/);
@@ -187,6 +191,7 @@ async function main() {
     assert.equal(await hostPage.locator(".landing-option-index").count(), 0);
     assert.equal(await text(hostPage.locator(".brand-tag").first()), "Home");
     assert.equal(await hostPage.locator(".landing-header .brand").getAttribute("href"), "/");
+    assert.equal(await hostPage.locator(".landing-guide a").getAttribute("href"), "/how-to");
     assert.equal(await hostPage.locator("#landing-fullscreen").count(), 1);
     const fullscreenAllowed = await hostPage.evaluate(() => document.fullscreenEnabled);
     assert.equal(await hostPage.locator("#customise-button").count(), 1);

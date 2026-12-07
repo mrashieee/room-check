@@ -35,6 +35,7 @@ It is **offline-first**: the presenter laptop owns the slides and the presentati
 
 ## What it does
 
+- **Guided onboarding:** `/how-to` explains the presenter, projector, audience phone and results flow with real screenshots, and is linked from every page.
 - **Projector slides:** upload images or a PDF, show the deck full-screen at `/present`.
 - **No-slide sessions:** start a controller session without a deck for polls, hands and surveys. The controller QR appears before the session starts.
 - **Phone controller:** pair a phone by QR or host password, then change slides, fit the projector, scroll tall slides, run quick polls and raise Live Hands. It also works without slides.

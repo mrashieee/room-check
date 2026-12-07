@@ -1,0 +1,307 @@
+<!doctype html>
+<!--
+  Room Check
+  Copyright (c) 2026 Muhammad Rashid K
+  SPDX-License-Identifier: MIT
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f6ecd7" />
+    <meta
+      name="description"
+      content="A plain-language guide to Room Check: show slides on the projector, let the audience join by QR, run polls, surveys and Live Hands, and reveal the results."
+    />
+    <meta name="author" content="Muhammad Rashid K" />
+    <meta name="copyright" content="Copyright (c) 2026 Muhammad Rashid K" />
+    <title>Room Check — How to use</title>
+    <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/big-shoulders-display-800.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/golos-text.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/carnival.css" />
+    <link rel="stylesheet" href="/how-to.css" />
+  </head>
+  <body class="how-to-page">
+    <a class="skip-link" href="#main">Skip to the guide</a>
+
+    <div class="atmosphere atmosphere--host" aria-hidden="true">
+      <span class="atmosphere-orb atmosphere-orb--lime"></span>
+      <span class="atmosphere-orb atmosphere-orb--coral"></span>
+      <span class="atmosphere-grid"></span>
+      <span class="atmosphere-grain"></span>
+    </div>
+
+    <header class="host-header how-to-header">
+      <a class="brand brand--host" href="/" aria-label="Room Check home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" role="img">
+            <rect width="32" height="32" rx="1" fill="currentColor"></rect>
+            <path d="M9.5 12.5v7M16 9v14M22.5 13.5v5" fill="none" stroke="#101210" stroke-width="3" stroke-linecap="round"></path>
+          </svg>
+        </span>
+        <span class="brand-word">Room Check</span>
+        <span class="brand-tag">Guide</span>
+      </a>
+      <div class="host-header-actions">
+        <a class="text-button" href="/how-to" aria-current="page">How to use</a>
+        <a class="text-button" href="/join">Audience view</a>
+        <a class="text-button" href="/">Home</a>
+      </div>
+    </header>
+
+    <main class="how-to-main" id="main">
+      <section class="how-to-hero" aria-labelledby="how-title">
+        <p class="eyebrow"><span class="how-to-eyebrow-mark" aria-hidden="true"></span>Start here</p>
+        <h1 id="how-title">How to use<br />Room Check.</h1>
+        <p class="lede">
+          Room Check is a small, self-hosted presenter assistant for the room in front of you. Keep the slides on your
+          laptop and projector, let the audience join from their phones by QR, and run a poll, survey or Live Hands
+          without an app, an account or a video call.
+        </p>
+        <div class="how-to-actions">
+          <a class="button button--primary button--large" href="/">Open the host home</a>
+          <a class="button button--secondary button--large" href="/join">See the audience view</a>
+        </div>
+        <ul class="how-to-facts" aria-label="At a glance">
+          <li><span class="how-to-fact-dot how-to-fact-dot--lime" aria-hidden="true"></span>No app install</li>
+          <li><span class="how-to-fact-dot how-to-fact-dot--coral" aria-hidden="true"></span>No account</li>
+          <li><span class="how-to-fact-dot how-to-fact-dot--blue" aria-hidden="true"></span>Slides stay on the projector</li>
+        </ul>
+      </section>
+
+      <section class="how-to-what paper-panel" aria-labelledby="what-title">
+        <div class="how-to-what-copy">
+          <p class="eyebrow">What it is</p>
+          <h2 id="what-title">A calm control room for a live room.</h2>
+          <p>
+            Use Room Check for a class, workshop, team meeting, conference, meetup or community event. It is built for
+            the presenter's laptop and projector first. Audience phones stay quiet until you ask the room a question.
+          </p>
+        </div>
+        <div class="how-to-what-grid">
+          <article>
+            <span class="how-to-mini-number" aria-hidden="true">01</span>
+            <h3>For the presenter</h3>
+            <p>Choose slides or an interaction, then keep the controls on your laptop or paired phone.</p>
+          </article>
+          <article>
+            <span class="how-to-mini-number" aria-hidden="true">02</span>
+            <h3>For the audience</h3>
+            <p>Scan the QR, tap an answer and wait. No download, sign-up or personal details.</p>
+          </article>
+          <article>
+            <span class="how-to-mini-number" aria-hidden="true">03</span>
+            <h3>For the room</h3>
+            <p>See the count on the projector, reveal the result and move on when the room is ready.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="how-to-walkthrough" aria-labelledby="steps-title">
+        <div class="how-to-section-head">
+          <p class="eyebrow">Four steps</p>
+          <h2 id="steps-title">From “hello” to “here’s what the room said.”</h2>
+          <p class="how-to-section-lede">
+            Follow the steps in order the first time. After that, jump to the part you need.
+          </p>
+        </div>
+
+        <ol class="how-to-steps">
+          <li class="how-to-step">
+            <div class="how-to-step-copy">
+              <span class="how-to-step-number" aria-hidden="true">01</span>
+              <h3>Choose what you need.</h3>
+              <p>
+                Open Room Check on the laptop connected to the projector. Choose <strong>Presentation</strong> when you
+                have a slide deck, or <strong>Poll, survey or hands</strong> when you only need the room to answer.
+              </p>
+              <p class="how-to-step-note">No slide deck? That is fine. Polls, surveys and Live Hands work on their own.</p>
+            </div>
+            <div class="how-to-choice-card" aria-label="Two ways to start">
+              <a class="how-to-choice" href="/present">
+                <span class="how-to-choice-kicker">Path A</span>
+                <strong>Presentation</strong>
+                <span>Upload a PDF or images. Show them full screen on the projector.</span>
+              </a>
+              <a class="how-to-choice how-to-choice--green" href="/interactions">
+                <span class="how-to-choice-kicker">Path B</span>
+                <strong>Poll, survey or hands</strong>
+                <span>Ask one question, build a survey or let people raise a hand.</span>
+              </a>
+            </div>
+          </li>
+
+          <li class="how-to-step">
+            <div class="how-to-step-copy">
+              <span class="how-to-step-number" aria-hidden="true">02</span>
+              <h3>Show the join code.</h3>
+              <p>
+                Put the audience QR on the big screen, or open the share card. People point their phone camera at it and
+                tap the link. There is nothing to install and no account to make.
+              </p>
+              <p class="how-to-step-note">
+                On the same Wi-Fi, the QR uses your local address. For a remote audience, use the public link from the
+                share card.
+              </p>
+            </div>
+            <figure class="how-to-shot how-to-shot--wide">
+              <img
+                src="/help/poll-stage.png"
+                alt="Room Check host screen showing a poll question, a large join QR code and the live vote count."
+                width="1440"
+                height="900"
+                loading="lazy"
+              />
+              <figcaption><span aria-hidden="true">1</span> The join QR stays on screen while the room answers.</figcaption>
+            </figure>
+          </li>
+
+          <li class="how-to-step">
+            <div class="how-to-step-copy">
+              <span class="how-to-step-number" aria-hidden="true">03</span>
+              <h3>Let the room answer.</h3>
+              <p>
+                Start a poll, a survey or Live Hands. On their phones, people tap an answer and lock it in. They can
+                change their mind before the host closes the question.
+              </p>
+              <p class="how-to-step-note">
+                The projector shows the question and a live count — never the audience's names or individual choices.
+              </p>
+            </div>
+            <figure class="how-to-phone">
+              <div class="how-to-phone-frame">
+                <img
+                  src="/help/audience-phone.png"
+                  alt="Room Check audience screen on a phone with four answer buttons and a Next question button."
+                  width="780"
+                  height="1760"
+                  loading="lazy"
+                />
+              </div>
+              <figcaption><span aria-hidden="true">2</span> One question at a time, with large, clear answer buttons.</figcaption>
+            </figure>
+          </li>
+
+          <li class="how-to-step">
+            <div class="how-to-step-copy">
+              <span class="how-to-step-number" aria-hidden="true">04</span>
+              <h3>Reveal the result.</h3>
+              <p>
+                Close the question when the room has answered, then reveal the result on the projector. If the top
+                answers tie, the wheel can pick one. End the session when you are finished.
+              </p>
+              <p class="how-to-step-note">
+                Reveal the result on the projector and on audience phones. When you end the session, everyone gets a
+                short thank-you screen and the host console is ready for the next room.
+              </p>
+            </div>
+            <figure class="how-to-shot how-to-shot--wide">
+              <img
+                src="/help/results.png"
+                alt="Room Check survey results screen with horizontal result bars and percentages."
+                width="1440"
+                height="1000"
+                loading="lazy"
+              />
+              <figcaption><span aria-hidden="true">3</span> Results appear as simple bars, percentages and vote counts.</figcaption>
+            </figure>
+          </li>
+        </ol>
+      </section>
+
+      <section class="how-to-audience" aria-labelledby="audience-title">
+        <div class="how-to-audience-copy">
+          <p class="eyebrow">For the audience</p>
+          <h2 id="audience-title">Scan. Tap. Done.</h2>
+          <p>
+            You do not need to download anything. If you can use a phone camera, you can join the room.
+          </p>
+        </div>
+        <ol class="how-to-audience-steps">
+          <li>
+            <span class="how-to-audience-number" aria-hidden="true">1</span>
+            <strong>Scan</strong>
+            <p>Open the camera and point it at the QR on the big screen.</p>
+          </li>
+          <li>
+            <span class="how-to-audience-number" aria-hidden="true">2</span>
+            <strong>Tap</strong>
+            <p>Choose your answer. The button gets a tick so you know it is selected.</p>
+          </li>
+          <li>
+            <span class="how-to-audience-number" aria-hidden="true">3</span>
+            <strong>Done</strong>
+            <p>Lock it in and wait for the host. You can change your answer until the question closes.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="how-to-good" aria-labelledby="good-title">
+        <div class="how-to-section-head">
+          <p class="eyebrow">Good to know</p>
+          <h2 id="good-title">Simple by design.</h2>
+        </div>
+        <div class="how-to-good-grid">
+          <article>
+            <h3>Slides stay on the projector</h3>
+            <p>Audience phones never receive the deck or a live video stream. The big screen stays the big screen.</p>
+          </article>
+          <article>
+            <h3>Works without the internet</h3>
+            <p>The presenter laptop owns the room. On the same Wi-Fi, the QR works without a cloud service.</p>
+          </article>
+          <article>
+            <h3>Your phone can be the clicker</h3>
+            <p>Pair a phone as the controller to change slides, start a poll or raise Live Hands from the room.</p>
+          </article>
+          <article>
+            <h3>Private by default</h3>
+            <p>No accounts, names, analytics or chat. The host sees counts, not who picked what.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="how-to-faq" aria-labelledby="faq-title">
+        <div class="how-to-faq-head">
+          <p class="eyebrow">Questions people ask</p>
+          <h2 id="faq-title">Quick answers.</h2>
+        </div>
+        <div class="how-to-faq-list">
+          <details>
+            <summary>Do I need internet for the room to work?</summary>
+            <p>No. If everyone is on the same Wi-Fi, the laptop can run the whole session locally. For people joining from somewhere else, use the public link from the share card.</p>
+          </details>
+          <details>
+            <summary>Will the audience see my slides on their phones?</summary>
+            <p>No. Slides stay on the presenter laptop and projector. Audience phones only show the prompt, poll, survey or hand controls.</p>
+          </details>
+          <details>
+            <summary>Can I run a poll without a slide deck?</summary>
+            <p>Yes. Choose <strong>Poll, survey or hands</strong> on the host home. You can start a question, a multi-question survey or Live Hands without uploading anything.</p>
+          </details>
+          <details>
+            <summary>Can I use my phone instead of the laptop?</summary>
+            <p>The laptop owns the slide deck and the presentation. You can pair a phone as a controller for changing slides and starting interactions, but the projector stays connected to the laptop.</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="how-to-cta" aria-labelledby="cta-title">
+        <p class="eyebrow">Ready when you are</p>
+        <h2 id="cta-title">Run the room.</h2>
+        <p>Open the host home to start a presentation or an interaction. The guide will be here if you need it.</p>
+        <div class="how-to-actions">
+          <a class="button button--primary button--large" href="/">Open the host home</a>
+          <a class="button button--secondary button--large" href="/join">Open the audience view</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="player-footer how-to-footer">
+      <span>One question. One room. One answer.</span>
+      <span class="footer-mark">© 2026 Muhammad Rashid K</span>
+    </footer>
+  </body>
+</html>

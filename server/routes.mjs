@@ -119,6 +119,11 @@ app.get("/updates", (req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, "updates.html"));
 });
 
+app.get("/how-to", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(PUBLIC_DIR, "how-to.html"));
+});
+
 app.get("/healthz", (req, res) => {
   res.json({
     ok: true,

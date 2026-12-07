@@ -217,6 +217,22 @@ try {
     assert.ok(Number.isInteger(health.rev) && health.rev > 0);
   });
 
+  await test("the how-to guide is public and linked from every page", async () => {
+    const response = await fetch(base + "/how-to");
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") || "", /text\/html/);
+    const guide = await response.text();
+    assert.match(guide, /How to use/i);
+    assert.match(guide, /src="\/help\/poll-stage.png"/);
+
+    const publicDir = path.join(root, "public");
+    const pages = fs.readdirSync(publicDir).filter((file) => file.endsWith(".html"));
+    for (const page of pages) {
+      const source = fs.readFileSync(path.join(publicDir, page), "utf8");
+      assert.match(source, /href="\/how-to"/, `${page} should link to the guide`);
+    }
+  });
+
   await test("QR endpoint accepts room links and rejects arbitrary public URLs", async () => {
     const config = await (await fetch(base + "/api/config")).json();
     let response = await fetch(base + "/api/qr?data=" + encodeURIComponent(config.joinUrl));
