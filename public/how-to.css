@@ -279,14 +279,8 @@
   transform: translate(-2px, -2px);
 }
 
-.how-to-choice--green {
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-}
-
-.how-to-choice--green:hover,
-.how-to-choice--green:focus-visible {
-  background: var(--color-paper);
+.how-to-choice--dark {
+  background: var(--color-paper-3);
   color: var(--color-ink);
 }
 
