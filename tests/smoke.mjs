@@ -207,24 +207,23 @@ async function main() {
       contrastRatio(rgbToHex(choicePaint.color), rgbToHex(choicePaint.background)) >= 4.5,
       `path card hover contrast is too low: ${JSON.stringify(choicePaint)}`,
     );
-    const darkChoice = hostPage.locator(".how-to-choice--dark");
-    const darkBefore = await darkChoice.evaluate((element) => getComputedStyle(element).backgroundColor);
-    assert.notEqual(darkBefore, choiceBefore, "Path B should rest on a darker pastel than Path A");
-    await darkChoice.hover();
+    const greenChoice = hostPage.locator(".how-to-choice--green");
+    const greenBefore = await greenChoice.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await greenChoice.hover();
     await hostPage.waitForTimeout(180);
-    const darkPaint = await darkChoice.evaluate((element) => {
+    const greenPaint = await greenChoice.evaluate((element) => {
       const style = getComputedStyle(element);
       return { color: style.color, background: style.backgroundColor };
     });
-    assert.notEqual(darkPaint.background, darkBefore, "Path B should change colour on hover");
-    assert.equal(
-      darkPaint.background,
+    assert.notEqual(greenPaint.background, greenBefore, "green path card should change colour on hover");
+    assert.notEqual(
+      greenPaint.background,
       choicePaint.background,
-      "both path cards should share the green hover surface",
+      "the two path cards should swap to different hover surfaces",
     );
     assert.ok(
-      contrastRatio(rgbToHex(darkPaint.color), rgbToHex(darkPaint.background)) >= 4.5,
-      `Path B hover contrast is too low: ${JSON.stringify(darkPaint)}`,
+      contrastRatio(rgbToHex(greenPaint.color), rgbToHex(greenPaint.background)) >= 4.5,
+      `green path card hover contrast is too low: ${JSON.stringify(greenPaint)}`,
     );
     const primaryButton = hostPage.locator(".how-to-actions .button--primary").first();
     const primaryBefore = await primaryButton.evaluate((element) => getComputedStyle(element).backgroundColor);
