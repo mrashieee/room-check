@@ -216,10 +216,10 @@ async function main() {
       return { color: style.color, background: style.backgroundColor };
     });
     assert.notEqual(greenPaint.background, greenBefore, "green path card should change colour on hover");
-    assert.notEqual(
+    assert.equal(
       greenPaint.background,
-      choicePaint.background,
-      "the two path cards should swap to different hover surfaces",
+      choiceBefore,
+      "Path B hover should use Path A's resting pastel",
     );
     assert.ok(
       contrastRatio(rgbToHex(greenPaint.color), rgbToHex(greenPaint.background)) >= 4.5,

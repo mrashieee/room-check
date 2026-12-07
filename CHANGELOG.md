@@ -21,7 +21,7 @@ All notable changes to Room Check are documented here.
 
 ### Changed
 
-- Every how-to action now follows one rule: green surfaces flip to cream and cream surfaces flip to green on hover/focus, with contrast-aware text
+- Every how-to action follows the green/cream swap; Path B's active state now uses Path A's resting pastel with dark text
 - State responses now expose `phase`, `interaction` and `presentation.phase/view` for consistent client projections
 - Every state-bearing response includes a revision so action responses cannot be overwritten by stale polls or WebSockets
 - Interaction and room derivation lives in `state-machines.mjs`; legacy multi-question session state is deprecated
