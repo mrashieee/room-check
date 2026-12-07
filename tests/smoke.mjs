@@ -225,6 +225,32 @@ async function main() {
       contrastRatio(rgbToHex(greenPaint.color), rgbToHex(greenPaint.background)) >= 4.5,
       `green path card hover contrast is too low: ${JSON.stringify(greenPaint)}`,
     );
+    const primaryButton = hostPage.locator(".how-to-actions .button--primary").first();
+    const primaryBefore = await primaryButton.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await primaryButton.hover();
+    await hostPage.waitForTimeout(180);
+    const primaryHover = await primaryButton.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { color: style.color, background: style.backgroundColor };
+    });
+    assert.notEqual(primaryHover.background, primaryBefore, "primary button should change colour on hover");
+    assert.ok(
+      contrastRatio(rgbToHex(primaryHover.color), rgbToHex(primaryHover.background)) >= 4.5,
+      `primary button hover contrast is too low: ${JSON.stringify(primaryHover)}`,
+    );
+    const secondaryButton = hostPage.locator(".how-to-actions .button--secondary").first();
+    const secondaryBefore = await secondaryButton.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await secondaryButton.hover();
+    await hostPage.waitForTimeout(180);
+    const secondaryHover = await secondaryButton.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { color: style.color, background: style.backgroundColor };
+    });
+    assert.notEqual(secondaryHover.background, secondaryBefore, "secondary button should change colour on hover");
+    assert.ok(
+      contrastRatio(rgbToHex(secondaryHover.color), rgbToHex(secondaryHover.background)) >= 4.5,
+      `secondary button hover contrast is too low: ${JSON.stringify(secondaryHover)}`,
+    );
     await hostPage.goto(server.base + "/", { waitUntil: "domcontentloaded" });
     await waitVisible(hostPage.locator("#auth-setup-form"));
     assert.match(hostPage.url(), /\/interactions\?next=\/$/);

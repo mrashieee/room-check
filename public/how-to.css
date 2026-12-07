@@ -290,6 +290,30 @@
   color: var(--color-ink);
 }
 
+/* One action language for the guide: green flips to cream, cream flips to green. */
+body.how-to-page .button--primary:hover,
+body.how-to-page .button--primary:focus-visible,
+body.how-to-page .button--secondary:hover,
+body.how-to-page .button--secondary:focus-visible,
+body.how-to-page .how-to-choice:hover,
+body.how-to-page .how-to-choice:focus-visible {
+  border-color: var(--color-ink);
+  box-shadow: 8px 8px 0 var(--color-shadow);
+  transform: translate(-2px, -2px);
+}
+
+body.how-to-page .button--primary:hover,
+body.how-to-page .button--primary:focus-visible {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+body.how-to-page .button--secondary:hover,
+body.how-to-page .button--secondary:focus-visible {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
 .how-to-choice-kicker {
   grid-column: 1;
   align-self: start;
@@ -630,7 +654,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .how-to-choice {
+  .how-to-choice,
+  body.how-to-page .button {
     transition: none;
+  }
+
+  body.how-to-page .button:hover,
+  body.how-to-page .button:focus-visible,
+  body.how-to-page .how-to-choice:hover,
+  body.how-to-page .how-to-choice:focus-visible {
+    transform: none;
   }
 }
