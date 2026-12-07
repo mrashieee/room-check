@@ -21,7 +21,7 @@ All notable changes to Room Check are documented here.
 
 ### Changed
 
-- The how-to path cards now use the same colour-changing hover and focus treatment as the landing cards
+- The how-to path cards now swap between green and cream on hover and focus, with contrast-aware text
 - State responses now expose `phase`, `interaction` and `presentation.phase/view` for consistent client projections
 - Every state-bearing response includes a revision so action responses cannot be overwritten by stale polls or WebSockets
 - Interaction and room derivation lives in `state-machines.mjs`; legacy multi-question session state is deprecated
