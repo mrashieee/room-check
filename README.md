@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-d8ff57?style=for-the-badge&amp;labelColor=101210" /></a>
-  <img alt="Version 3.1.1" src="https://img.shields.io/badge/version-3.1.1-d8ff57?style=for-the-badge&amp;labelColor=101210" />
+  <img alt="Version 3.2.0" src="https://img.shields.io/badge/version-3.2.0-d8ff57?style=for-the-badge&amp;labelColor=101210" />
   <img alt="Node.js 22.9 or newer" src="https://img.shields.io/badge/node-%E2%89%A522.9-d8ff57?style=for-the-badge&amp;labelColor=101210" />
   <img alt="Realtime WebSocket updates" src="https://img.shields.io/badge/realtime-WebSocket-ff6e4a?style=for-the-badge&amp;labelColor=101210" />
   <img alt="Tunnel ready" src="https://img.shields.io/badge/audience-tunnel--ready-72dff2?style=for-the-badge&amp;labelColor=101210" />
@@ -16,7 +16,7 @@
   <img src="./docs/room-check-promo.png" alt="Room Check promotional image: projector slides, live audience polls and phone voting, offline-first and tunnel-ready" width="100%" />
 </p>
 
-Room Check is a self-hosted presenter assistant for the room in front of you and the audience joining from somewhere else. Build a slide deck, show it on the projector, control it from your phone, and let the audience join by QR for silent prompts, polls, hands and surveys.
+Room Check is a self-hosted presenter assistant for the room in front of you and the audience joining from somewhere else. Build a slide deck, show it on the projector, control it from your phone, and let the audience join by QR for silent prompts, polls, hands and surveys. Use it for classes, workshops, team meetings and events where you want a quick pulse without passing a microphone.
 
 It is **offline-first**: the presenter laptop owns the slides and the presentation state. Audience screens do not display the deck or a live video stream. When people are not on the same network, the app uses a temporary Cloudflare tunnel for the web page, API and WebSocket updates — not for video.
 
@@ -65,6 +65,7 @@ For a remote event, present on your laptop/projector and let the audience watch 
 ## Contents
 
 - [Quick start](#quick-start)
+- [How to use the app](#how-to-use-the-app)
 - [Which setup should I use?](#which-setup-should-i-use)
 - [Requirements](#requirements)
 - [1. Install](#1-install)
@@ -106,6 +107,10 @@ npm run share
 ```
 
 Wait for **Public link verified and ready**, then share the printed HTTPS link or the QR from `/share`.
+
+## How to use the app
+
+Once Room Check is running, open [http://localhost:3000/how-to](http://localhost:3000/how-to) for the in-app guide. It walks through choosing Presentation or Poll, survey or hands, showing the join QR, answering on a phone, and revealing results. The same guide is linked from every page, so first-time hosts and audience members can find it without this README.
 
 ## Which setup should I use?
 
@@ -795,6 +800,12 @@ Errors are JSON `{ error, code? }`; auth failures are `401`, bad input `400`, co
 Target setup: Chromium desktop for the projector and host console (covered by the smoke suite), iPhone Safari and Android Chrome for the audience and controller, 1920×1080 projector with a 1366×768 fallback, and 390px phones. Real-device and physical-projector rehearsal is still pending; the checklist lives in `.github/ISSUE_TEMPLATE/event-rehearsal.md`.
 
 ## Roadmap
+
+### Shipped in 3.2.0
+
+- In-app `/how-to` guide with real screenshots, linked from every page.
+- Landing-page introduction for first-time hosts and audiences.
+- Contrast-aware button colours and consistent how-to hover/focus states.
 
 ### Shipped in 3.1.1
 

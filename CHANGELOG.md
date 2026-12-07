@@ -4,6 +4,8 @@ All notable changes to Room Check are documented here.
 
 ## Unreleased
 
+## 3.2.0 — 2026-12-07
+
 ### Added
 
 - Add a public `/how-to` guide with real screenshots and plain-language steps for hosts and audiences
