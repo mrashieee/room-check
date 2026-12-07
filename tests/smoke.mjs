@@ -194,6 +194,19 @@ async function main() {
       contrastRatio(rgbToHex(primaryButtonPaint.color), rgbToHex(primaryButtonPaint.background)) >= 4.5,
       `primary button contrast is too low: ${JSON.stringify(primaryButtonPaint)}`,
     );
+    const choice = hostPage.locator(".how-to-choice").first();
+    const choiceBefore = await choice.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await choice.hover();
+    await hostPage.waitForTimeout(180);
+    const choicePaint = await choice.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { color: style.color, background: style.backgroundColor };
+    });
+    assert.notEqual(choicePaint.background, choiceBefore, "path card should change colour on hover");
+    assert.ok(
+      contrastRatio(rgbToHex(choicePaint.color), rgbToHex(choicePaint.background)) >= 4.5,
+      `path card hover contrast is too low: ${JSON.stringify(choicePaint)}`,
+    );
     await hostPage.goto(server.base + "/", { waitUntil: "domcontentloaded" });
     await waitVisible(hostPage.locator("#auth-setup-form"));
     assert.match(hostPage.url(), /\/interactions\?next=\/$/);
