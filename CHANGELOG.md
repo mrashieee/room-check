@@ -11,6 +11,7 @@ All notable changes to Room Check are documented here.
 
 ### Fixed
 
+- Green primary buttons and action cards now use contrast-aware foreground text, and `/how-to` loads the active theme
 - Ending a session after a survey was already closed now ends the room instead of silently doing nothing
 - Host, projector and controller survey endings now share one intent: finish closes and keeps results, End session ends the room
 - Projector returns to the slide view when a survey closes or an interaction ends

@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { contrastRatio } from "../public/theme-config.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const fixtures = path.join(root, "tests", "fixtures");
@@ -98,6 +99,17 @@ async function waitVisible(locator, timeout = 20_000) {
   await locator.waitFor({ state: "visible", timeout });
 }
 
+function rgbToHex(value) {
+  const match = value.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  if (!match) return value;
+  return (
+    "#" +
+    [match[1], match[2], match[3]]
+      .map((part) => Number(part).toString(16).padStart(2, "0"))
+      .join("")
+  );
+}
+
 async function text(locator) {
   return (await locator.textContent())?.trim() || "";
 }
@@ -173,6 +185,15 @@ async function main() {
     assert.match(await text(hostPage.locator("h1").first()), /How to use/i);
     assert.equal(await hostPage.locator(".how-to-step").count(), 4);
     assert.equal(await hostPage.locator('a[href="/"]').count() > 0, true);
+    const primaryButtonPaint = await hostPage.evaluate(() => {
+      const button = document.querySelector(".how-to-actions .button--primary");
+      const style = getComputedStyle(button);
+      return { color: style.color, background: style.backgroundColor };
+    });
+    assert.ok(
+      contrastRatio(rgbToHex(primaryButtonPaint.color), rgbToHex(primaryButtonPaint.background)) >= 4.5,
+      `primary button contrast is too low: ${JSON.stringify(primaryButtonPaint)}`,
+    );
     await hostPage.goto(server.base + "/", { waitUntil: "domcontentloaded" });
     await waitVisible(hostPage.locator("#auth-setup-form"));
     assert.match(hostPage.url(), /\/interactions\?next=\/$/);

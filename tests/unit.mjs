@@ -17,6 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeInteraction, roomPhase } from "../state-machines.mjs";
 import { chooseInitialJoinUrl } from "../public/join-url.js";
+import { DEFAULT_THEME, contrastRatio, themeCssVariables } from "../public/theme-config.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const password = "unit-test-password-123";
@@ -118,6 +119,26 @@ try {
       { kind: "survey", phase: "closed", active: false },
     );
     assert.equal(roomPhase({ survey: null, round: null, sessionClosedAt: 1 }), "ended");
+  });
+
+  await test("accent ink follows the contrast of the primary colour", () => {
+    const darkAccent = themeCssVariables(DEFAULT_THEME);
+    assert.equal(darkAccent["--color-accent-ink"], DEFAULT_THEME.colors.paper);
+    assert.ok(
+      contrastRatio(darkAccent["--color-accent-ink"], darkAccent["--color-accent"]) >= 4.5,
+      "dark primary should use paper ink at 4.5:1 or better",
+    );
+
+    const lightAccent = themeCssVariables({
+      ...DEFAULT_THEME,
+      palette: "custom",
+      colors: { ...DEFAULT_THEME.colors, primary: "#f4b942" },
+    });
+    assert.equal(lightAccent["--color-accent-ink"], DEFAULT_THEME.colors.ink);
+    assert.ok(
+      contrastRatio(lightAccent["--color-accent-ink"], lightAccent["--color-accent"]) >= 4.5,
+      "light primary should use ink at 4.5:1 or better",
+    );
   });
 
   await test("LAN and custom-host join URLs keep the /join path", () => {
