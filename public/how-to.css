@@ -286,7 +286,7 @@
 
 .how-to-choice--green:hover,
 .how-to-choice--green:focus-visible {
-  background: var(--color-paper);
+  background: var(--color-paper-2);
   color: var(--color-ink);
 }
 
