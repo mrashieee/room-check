@@ -286,8 +286,8 @@
 
 .how-to-choice--green:hover,
 .how-to-choice--green:focus-visible {
-  background: var(--color-accent-2);
-  color: var(--color-accent-ink);
+  background: var(--color-paper);
+  color: var(--color-ink);
 }
 
 .how-to-choice-kicker {
