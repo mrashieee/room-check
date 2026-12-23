@@ -23,6 +23,7 @@ All notable changes to Room Check are documented here.
 - Uploading PDF or image slides over a rich deck replaces it with a static deck instead of failing
 - Returning to the current slide keeps the controller's slide actions visible
 - Animated GIFs in rich decks are rendered through an HTML image overlay so they animate in Chromium-based browsers
+- Changing the presentation title now saves automatically and updates the connected controller while the deck is ready or live
 - Plain-language PowerPoint wording replaces internal "rich/interactive" UI labels, and the redundant rich-deck note was removed from the controller
 
 ### Changed

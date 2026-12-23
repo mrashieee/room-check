@@ -391,6 +391,43 @@ try {
     if (response.status !== 200) assert.fail(`controller state failed: ${await response.text()}`);
   });
 
+  await test("presentation title updates on the controller while ready and live", async () => {
+    let response = await hostFetch(base, cookie, "/api/host/presentation/state");
+    const before = await response.json();
+    const token = before.token;
+    response = await hostFetch(base, cookie, `/api/controller/state?token=${encodeURIComponent(token)}`);
+    const readyBefore = await response.json();
+
+    response = await hostFetch(base, cookie, "/api/host/presentation/title", {
+      method: "POST",
+      body: JSON.stringify({ title: "Renamed ready deck" }),
+    });
+    if (response.status !== 200) assert.fail(`ready title update failed: ${response.status}: ${await response.text()}`);
+    assert.equal((await response.json()).presentation.title, "Renamed ready deck");
+    response = await hostFetch(base, cookie, `/api/controller/state?token=${encodeURIComponent(token)}`);
+    const readyAfter = await response.json();
+    assert.equal(readyAfter.state.presentation.title, "Renamed ready deck");
+    assert.ok(readyAfter.rev > readyBefore.rev, "expected title update to advance state revision");
+
+    response = await hostFetch(base, cookie, "/api/host/presentation/start", {
+      method: "POST",
+      body: "{}",
+    });
+    if (response.status !== 200) assert.fail(`start failed: ${response.status}: ${await response.text()}`);
+    response = await hostFetch(base, cookie, `/api/controller/state?token=${encodeURIComponent(token)}`);
+    const liveBefore = await response.json();
+    response = await hostFetch(base, cookie, "/api/host/presentation/title", {
+      method: "POST",
+      body: JSON.stringify({ title: "Renamed live deck" }),
+    });
+    if (response.status !== 200) assert.fail(`live title update failed: ${response.status}: ${await response.text()}`);
+    assert.equal((await response.json()).presentation.title, "Renamed live deck");
+    response = await hostFetch(base, cookie, `/api/controller/state?token=${encodeURIComponent(token)}`);
+    const liveAfter = await response.json();
+    assert.equal(liveAfter.state.presentation.title, "Renamed live deck");
+    assert.ok(liveAfter.rev > liveBefore.rev, "expected live title update to advance state revision");
+  });
+
   await test("empty deck navigation stays in range", async () => {
     let response = await hostFetch(base, cookie, "/api/host/presentation/start", {
       method: "POST",

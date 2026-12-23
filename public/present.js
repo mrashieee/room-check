@@ -79,6 +79,9 @@ let controlBusy = false;
 let maxSlides = 80;
 let richLastTick = 0;
 let richLastSyncKey = "";
+let titleSaveTimer = null;
+let titleSaveBusy = false;
+let titleSaveAgain = false;
 const DISPLAY_RESUME_KEY = "roomcheck.present.display";
 const OFFICE_PRESENTATION_RE = /\.(ppt|pptx|pptm|pps|ppsx|pot|potx|odp)$/i;
 const RICH_PRESENTATION_RE = /\.(pptx|pptm|ppsx|potx)$/i;
@@ -178,6 +181,46 @@ async function request(path, options = {}) {
     throw error;
   }
   return payload;
+}
+
+function normalizedTitle() {
+  return titleInput.value.trim() || "Presentation";
+}
+
+function scheduleTitleSave(delay = 350) {
+  if (!presentation) return;
+  clearTimeout(titleSaveTimer);
+  titleSaveTimer = setTimeout(() => {
+    titleSaveTimer = null;
+    void savePresentationTitle();
+  }, delay);
+}
+
+async function savePresentationTitle() {
+  if (!presentation) return;
+  if (titleSaveBusy) {
+    titleSaveAgain = true;
+    return;
+  }
+  titleSaveBusy = true;
+  try {
+    do {
+      titleSaveAgain = false;
+      const nextTitle = normalizedTitle();
+      if (!presentation || nextTitle === (presentation.title || "Presentation")) break;
+      const payload = await request("/api/host/presentation/title", {
+        method: "POST",
+        body: JSON.stringify({ title: nextTitle }),
+      });
+      presentation = payload.presentation || presentation;
+      controllerToken = payload.token || controllerToken;
+      if (normalizedTitle() !== nextTitle) titleSaveAgain = true;
+    } while (titleSaveAgain);
+  } catch (error) {
+    setStatus(error?.message || "Could not update the presentation title.", { error: true });
+  } finally {
+    titleSaveBusy = false;
+  }
 }
 
 function applyPresentation(next) {
@@ -1174,6 +1217,18 @@ function flashCopied(button, message) {
     }
   }, 2000);
 }
+titleInput.addEventListener("input", () => scheduleTitleSave());
+titleInput.addEventListener("change", () => {
+  clearTimeout(titleSaveTimer);
+  titleSaveTimer = null;
+  void savePresentationTitle();
+});
+titleInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    titleInput.blur();
+  }
+});
 startButton.addEventListener("click", startPresentation);
 resumeButton.addEventListener("click", showDisplay);
 stopPresentationButton.addEventListener("click", endPresentationSession);

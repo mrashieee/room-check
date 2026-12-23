@@ -400,9 +400,6 @@ app.post("/api/host/presentation/reopen", requireHost, (req, res, next) => {
 app.post("/api/host/presentation/title", requireHost, (req, res, next) => {
   try {
     if (!state.presentation) throw new HttpError(404, "Presentation not found.", "presentation_missing");
-    if (state.presentation.status !== "ready") {
-      throw new HttpError(409, "The title can only be changed before the presentation starts.");
-    }
     state.presentation.title = cleanString(req.body?.title, LIMITS.title) || "Presentation";
     scheduleSave();
     broadcastState();
