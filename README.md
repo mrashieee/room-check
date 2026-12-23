@@ -36,7 +36,7 @@ It is **offline-first**: the presenter laptop owns the slides and the presentati
 ## What it does
 
 - **Guided onboarding:** `/how-to` explains the presenter, projector, audience phone and results flow with real screenshots, and is linked from every page.
-- **Projector slides:** upload images or a PDF, show the deck full-screen at `/present`.
+- **Projector slides:** upload images, PDF, or PowerPoint/ODP files (converted to static slides with LibreOffice), and show the deck full-screen at `/present`.
 - **No-slide sessions:** start a controller session without a deck for polls, hands and surveys. The controller QR appears before the session starts.
 - **Phone controller:** pair a phone by QR or host password, then change slides, fit the projector, scroll tall slides, run quick polls and raise Live Hands. It also works without slides.
 - **Silent audience screen:** `/join` shows a calm attention screen, then switches to voting, hand raising or survey questions when the host starts them.
@@ -130,6 +130,7 @@ Once Room Check is running, open [http://localhost:3000/how-to](http://localhost
 - **Node.js 22.9+** — check with `node --version`
 - **npm** — included with Node.js
 - A modern browser for the host and projector
+- Optional: **LibreOffice** for importing PowerPoint/ODP decks (`.pptx`, `.ppt`, `.ppsx`, `.odp`)
 - Internet access for the initial install and for public tunnels
 - A laptop that can stay awake and connected for the whole event
 
@@ -238,7 +239,7 @@ For a stable URL, run Room Check behind a reverse proxy with HTTPS and set `PUBL
 
 1. Open `/present` and sign in with the host password if asked.
 2. Enter a presentation title.
-3. Add images (PNG, JPG, WebP) or a PDF. PDF pages are converted to slides in the browser with the bundled PDF.js.
+3. Add images (PNG, JPG, WebP), a PDF, or a PowerPoint/ODP file. PDF pages are converted to slides in the browser with the bundled PDF.js. PowerPoint/ODP files are converted to static pages with LibreOffice first; animations, embedded video and slide links are not imported yet.
 4. Use the slide list to check the order and rotate slides if needed.
 5. Press **Start presentation**.
 6. Scan the controller QR with your phone, or open `/controller` and sign in with the host password.

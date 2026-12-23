@@ -671,6 +671,38 @@ try {
     }
   });
 
+  await test("office presentation import validates auth and file type", async () => {
+    let response = await fetch(base + "/api/host/presentation/import-office", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-File-Name": encodeURIComponent("deck.pptx"),
+      },
+      body: Buffer.from("PK\\x03\\x04"),
+    });
+    assert.equal(response.status, 401);
+
+    response = await hostFetch(base, cookie, "/api/host/presentation/import-office", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-File-Name": encodeURIComponent("deck.txt"),
+      },
+      body: Buffer.from("hello"),
+    });
+    assert.equal(response.status, 415);
+
+    response = await hostFetch(base, cookie, "/api/host/presentation/import-office", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-File-Name": encodeURIComponent("deck.pptx"),
+      },
+      body: Buffer.from("not a zip"),
+    });
+    assert.equal(response.status, 400);
+  });
+
   await test("logout requires host auth", async () => {
     const response = await fetch(base + "/api/host/logout", {
       method: "POST",

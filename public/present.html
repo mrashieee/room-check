@@ -73,7 +73,7 @@
       <section class="present-setup" id="present-setup" hidden>
         <p class="eyebrow">Offline presentation</p>
         <h1>Build the deck.</h1>
-        <p class="lede">Upload images or a PDF. Your phone becomes the controller; the projector shows the slides.</p>
+        <p class="lede">Upload images, a PDF, or a PowerPoint/ODP file. Your phone becomes the controller; the projector shows the slides.</p>
 
         <div class="present-setup-grid">
           <div class="present-panel">
@@ -98,9 +98,15 @@
             </div>
 
             <div class="present-field">
-              <button class="present-file" id="present-pick" type="button">Add images or PDF</button>
-              <input id="present-files" type="file" accept="image/*,application/pdf" multiple hidden />
-              <p class="present-status" id="present-status">Images: PNG, JPG or WebP. PDF pages are converted to slides. HEIC photos may need exporting as JPG first.</p>
+              <button class="present-file" id="present-pick" type="button">Add images, PDF or slides</button>
+              <input
+                id="present-files"
+                type="file"
+                accept="image/*,application/pdf,.ppt,.pptx,.pptm,.pps,.ppsx,.pot,.potx,.odp"
+                multiple
+                hidden
+              />
+              <p class="present-status" id="present-status">Images: PNG, JPG or WebP. PDF and PowerPoint/ODP pages are converted to slides. PowerPoint animations, video and links are not imported yet. HEIC photos may need exporting as JPG first.</p>
             </div>
 
             <div class="slide-list" id="slide-list" aria-label="Slides"></div>

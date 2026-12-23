@@ -76,6 +76,7 @@ let lastDisplayRev = 0;
 let serverOffset = 0;
 let controlBusy = false;
 const DISPLAY_RESUME_KEY = "roomcheck.present.display";
+const OFFICE_PRESENTATION_RE = /\.(ppt|pptx|pptm|pps|ppsx|pot|potx|odp)$/i;
 
 function rememberDisplay(showing) {
   try {
@@ -364,6 +365,7 @@ async function uploadPdf(file) {
   pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.mjs";
   const data = await file.arrayBuffer();
   const pdf = await pdfjs.getDocument({ data }).promise;
+  let truncated = false;
   try {
     const available = Math.max(0, 80 - (presentation?.slides.length || 0));
     const pages = Math.min(pdf.numPages, available);
@@ -382,7 +384,7 @@ async function uploadPdf(file) {
       await uploadSlide(blob, `${file.name.replace(/\.pdf$/i, "")} — ${pageNumber}`);
     }
     if (pdf.numPages > pages) {
-      setStatus(`Added ${pages} pages. The deck limit is 80 slides.`);
+      truncated = true;
     }
   } finally {
     try {
@@ -391,25 +393,64 @@ async function uploadPdf(file) {
       // Already cleaned up.
     }
   }
+  return truncated;
+}
+
+async function importOfficePresentation(file) {
+  if (file.size > 100 * 1024 * 1024) {
+    throw new Error(`${file.name} is larger than 100 MB. Split the presentation and try again.`);
+  }
+  setStatus(`Converting ${file.name} to slides…`);
+  const response = await fetch("/api/host/presentation/import-office", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-File-Name": encodeURIComponent(file.name),
+    },
+    body: file,
+  });
+  const contentType = response.headers.get("content-type") || "";
+  if (!response.ok) {
+    let payload = null;
+    if (contentType.includes("application/json")) {
+      payload = await response.json().catch(() => null);
+    }
+    throw new Error(payload?.error || `Could not import ${file.name}.`);
+  }
+  const pdf = await response.blob();
+  const baseName = file.name.replace(/\.[^.]+$/, "") || "Presentation";
+  return uploadPdf(new File([pdf], `${baseName}.pdf`, { type: "application/pdf" }));
 }
 
 async function handleFiles(files) {
   if (uploading || !files?.length) return;
   uploading = true;
   fileInput.disabled = true;
+  let importedOffice = false;
+  let truncatedDeck = false;
   try {
     await createOrRefreshPresentation();
     for (const file of files) {
       setStatus(`Adding ${file.name} (${file.type || "unknown type"}, ${formatBytes(file.size)})…`);
-      if (file.type === "application/pdf") {
-        await uploadPdf(file);
+      if (file.type === "application/pdf" || /\.pdf$/i.test(file.name || "")) {
+        truncatedDeck = (await uploadPdf(file)) || truncatedDeck;
+      } else if (OFFICE_PRESENTATION_RE.test(file.name || "")) {
+        truncatedDeck = (await importOfficePresentation(file)) || truncatedDeck;
+        importedOffice = true;
       } else if (looksLikeImage(file)) {
         await uploadImage(file);
       } else {
-        throw new Error(`${file.name} is not a supported image or PDF. Use JPG, PNG, WebP or PDF.`);
+        throw new Error(
+          `${file.name} is not a supported image, PDF, PowerPoint or ODP file. Use JPG, PNG, WebP, PDF, PPTX, PPT or ODP.`,
+        );
       }
     }
-    setStatus(`Ready. ${presentation.slides.length} slide${presentation.slides.length === 1 ? "" : "s"} in the deck.`);
+    const readyMessage = `Ready. ${presentation.slides.length} slide${presentation.slides.length === 1 ? "" : "s"} in the deck.`;
+    const notes = [];
+    if (importedOffice) notes.push("PowerPoint/ODP pages were rendered as static slides; animations and video are not imported yet.");
+    if (truncatedDeck) notes.push("The deck limit is 80 slides; extra pages were skipped.");
+    setStatus(notes.length ? `${readyMessage} ${notes.join(" ")}` : readyMessage);
   } catch (error) {
     setStatus(error?.message || "Could not add that file.", { error: true });
   } finally {

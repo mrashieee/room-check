@@ -39,6 +39,7 @@ export function registerRoutes(app, deps) {
     presentationSlidePath,
     createPresentation,
     addPresentationSlide,
+    convertOfficePresentation,
     deletePresentationSlide,
     startPresentation,
     controlPresentation,
@@ -335,6 +336,30 @@ app.post("/api/host/presentation/create", requireHost, (req, res, next) => {
     next(error);
   }
 });
+
+app.post(
+  "/api/host/presentation/import-office",
+  requireHost,
+  express.raw({ type: () => true, limit: "100mb" }),
+  async (req, res, next) => {
+    try {
+      let name = "";
+      try {
+        name = decodeURIComponent(String(req.headers["x-file-name"] || ""));
+      } catch {
+        name = String(req.headers["x-file-name"] || "");
+      }
+      const pdf = await convertOfficePresentation(req.body, name);
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Length", String(pdf.length));
+      res.setHeader("X-Roomcheck-Import", "office-pdf");
+      res.send(pdf);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 app.post(
   "/api/host/presentation/slides",

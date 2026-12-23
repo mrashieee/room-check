@@ -128,6 +128,18 @@ export const PRESENTATION_SLIDE_TYPES = new Map([
 ]);
 export const PRESENTATION_MAX_SLIDES = 80;
 export const PRESENTATION_SLIDE_MAX_BYTES = 25 * 1024 * 1024;
+export const PRESENTATION_OFFICE_MAX_BYTES = 100 * 1024 * 1024;
+export const PRESENTATION_OFFICE_EXTENSIONS = new Set([
+  ".ppt",
+  ".pptx",
+  ".pptm",
+  ".pps",
+  ".ppsx",
+  ".pot",
+  ".potx",
+  ".odp",
+]);
+export const LIBREOFFICE_TIMEOUT_MS = 120_000;
 export const PRESENTATION_RETENTION_DAYS = (() => {
   const value = Number(process.env.PRESENTATION_RETENTION_DAYS || 7);
   return Number.isFinite(value) ? Math.max(1, value) : 7;

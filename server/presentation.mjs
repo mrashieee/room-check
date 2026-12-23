@@ -6,11 +6,17 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { spawn } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import {
+  LIBREOFFICE_TIMEOUT_MS,
   LIMITS,
   PRESENTATION_DIR,
   PRESENTATION_MAX_SLIDES,
+  PRESENTATION_OFFICE_EXTENSIONS,
+  PRESENTATION_OFFICE_MAX_BYTES,
   PRESENTATION_RETENTION_DAYS,
   PRESENTATION_SLIDE_MAX_BYTES,
 } from "./config.mjs";
@@ -83,6 +89,100 @@ export function identifyPresentationSlide(buffer, mime) {
     return "webp";
   }
   throw new HttpError(415, "Use PNG, JPEG or WebP slide images.");
+}
+
+export async function convertOfficePresentation(buffer, name) {
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new HttpError(400, "Choose a PowerPoint or OpenDocument presentation.");
+  }
+  if (buffer.length > PRESENTATION_OFFICE_MAX_BYTES) {
+    throw new HttpError(413, "Keep each presentation under 100 MB.");
+  }
+  const originalName = path.basename(String(name || "presentation"));
+  const ext = path.extname(originalName).toLowerCase();
+  if (!PRESENTATION_OFFICE_EXTENSIONS.has(ext)) {
+    throw new HttpError(415, "Use a PowerPoint or OpenDocument presentation (.ppt, .pptx, .ppsx, .odp).");
+  }
+  const zipBased = [".pptx", ".pptm", ".ppsx", ".potx", ".odp"].includes(ext);
+  const isZip = buffer[0] === 0x50 && buffer[1] === 0x4b;
+  const isOle =
+    buffer.length >= 8 &&
+    buffer[0] === 0xd0 &&
+    buffer[1] === 0xcf &&
+    buffer[2] === 0x11 &&
+    buffer[3] === 0xe0;
+  if ((zipBased && !isZip) || (!zipBased && !isOle)) {
+    throw new HttpError(400, "That presentation file is not valid.");
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "roomcheck-office-"));
+  const profileDir = path.join(tmpDir, "profile");
+  const outDir = path.join(tmpDir, "out");
+  const inputPath = path.join(tmpDir, `slides${ext}`);
+  const binary = process.env.SOFFICE_PATH || "soffice";
+  try {
+    fs.mkdirSync(outDir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(inputPath, buffer, { mode: 0o600 });
+    const args = [
+      "--headless",
+      "--norestore",
+      "--invisible",
+      "--nodefault",
+      "--nofirststartwizard",
+      `-env:UserInstallation=${pathToFileURL(profileDir).href}`,
+      "--convert-to",
+      "pdf",
+      "--outdir",
+      outDir,
+      inputPath,
+    ];
+    await new Promise((resolve, reject) => {
+      const child = spawn(binary, args, { cwd: tmpDir, stdio: "ignore" });
+      let settled = false;
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (error) reject(error);
+        else resolve();
+      };
+      const timer = setTimeout(() => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // Already gone.
+        }
+        const timeoutError = new HttpError(504, "The presentation took too long to convert. Try a smaller or simpler file.");
+        timeoutError.expose = true;
+        finish(timeoutError);
+      }, LIBREOFFICE_TIMEOUT_MS);
+      child.once("error", (error) => {
+        if (error.code === "ENOENT") {
+          const missingError = new HttpError(503, "PowerPoint/ODP import needs LibreOffice. Install LibreOffice or use PDF/images.");
+          missingError.expose = true;
+          finish(missingError);
+          return;
+        }
+        finish(new HttpError(500, "Could not start the presentation converter."));
+      });
+      child.once("exit", (code) => {
+        if (code === 0) finish();
+        else finish(new HttpError(422, "That presentation could not be converted. Check that it opens in PowerPoint or LibreOffice."));
+      });
+    });
+    const outputPath = path.join(outDir, "slides.pdf");
+    if (!fs.existsSync(outputPath)) {
+      throw new HttpError(422, "LibreOffice did not produce a PDF from that presentation.");
+    }
+    return fs.readFileSync(outputPath);
+  } finally {
+    try {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } catch {
+      // Temporary files may already be gone.
+    }
+  }
 }
 
 export function addPresentationSlide(buffer, mime, name) {
