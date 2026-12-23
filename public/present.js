@@ -81,6 +81,7 @@ let richLastSyncKey = "";
 const DISPLAY_RESUME_KEY = "roomcheck.present.display";
 const OFFICE_PRESENTATION_RE = /\.(ppt|pptx|pptm|pps|ppsx|pot|potx|odp)$/i;
 const RICH_PRESENTATION_RE = /\.(pptx|pptm|ppsx|potx)$/i;
+let deckReplacedFromRich = false;
 
 function rememberDisplay(showing) {
   try {
@@ -371,8 +372,18 @@ async function prepareImage(file) {
   }
 }
 
+async function ensureImageDeck() {
+  if (!presentation || presentation.kind !== "rich") return;
+  const payload = await request("/api/host/presentation", { method: "DELETE" });
+  presentation = payload.presentation;
+  controllerToken = payload.token || controllerToken;
+  deckReplacedFromRich = true;
+  applyPresentation(presentation);
+}
+
 async function uploadImage(file) {
   const prepared = await prepareImage(file);
+  await ensureImageDeck();
   await uploadSlide(prepared, prepared.name.replace(/\.[^.]+$/, ""));
 }
 
@@ -389,6 +400,7 @@ async function uploadPdf(file) {
     const available = Math.max(0, 80 - (presentation?.slides.length || 0));
     const pages = Math.min(pdf.numPages, available);
     if (pages === 0) throw new Error("The deck already has the maximum number of slides.");
+    await ensureImageDeck();
     for (let pageNumber = 1; pageNumber <= pages; pageNumber += 1) {
       setStatus(`Converting PDF page ${pageNumber} of ${pages}…`);
       const page = await pdf.getPage(pageNumber);
@@ -485,6 +497,7 @@ async function handleFiles(files) {
   let importedOffice = false;
   let importedRich = false;
   let truncatedDeck = false;
+  deckReplacedFromRich = false;
   try {
     await createOrRefreshPresentation();
     for (const file of files) {
@@ -509,6 +522,7 @@ async function handleFiles(files) {
     const notes = [];
     if (importedRich) notes.push("Rich presentation: animations, embedded video and links play from the projector.");
     if (importedOffice) notes.push("PowerPoint/ODP pages were rendered as static slides; animations and video are not imported yet.");
+    if (deckReplacedFromRich && !importedRich) notes.push("The rich deck was replaced with static slides.");
     if (truncatedDeck) notes.push("The deck limit is 80 slides; extra pages were skipped.");
     setStatus(notes.length ? `${readyMessage} ${notes.join(" ")}` : readyMessage);
   } catch (error) {
