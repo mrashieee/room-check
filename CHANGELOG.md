@@ -4,11 +4,32 @@ All notable changes to Room Check are documented here.
 
 ## Unreleased
 
+## 3.3.0 — 2026-12-23
+
 ### Added
 
-- `PRESENTATION_MAX_SLIDES` environment setting (default 80) for deck size limits
-- PowerPoint `.pptx` presentation import with a sandboxed projector player for animations, slide transitions, embedded video/audio and clickable links, with control/controller sync and a static LibreOffice fallback for `.ppt`, `.odp` and unsupported files
-- PowerPoint deck controller actions: current-slide links, media controls (play/pause, timeline seek, mute and volume) and interactive animation triggers, synced from the projector without adding new dependencies
+- Local audience and presenter profiles with names, avatars and colors, stored locally with no accounts or cloud identity
+- Stable public links through named Cloudflare Tunnels (`CLOUDFLARE_TUNNEL_TOKEN` plus `PUBLIC_URL`), with quick-tunnel fallback
+- Static PowerPoint/ODP import: `.ppt`, `.pps`, `.odp` and unsupported `.pptx` files convert through LibreOffice to PDF slide images
+- PowerPoint `.pptx`, `.pptm`, `.ppsx` and `.potx` playback through a sandboxed offline PowerPoint player (pinned `pptx2html`): animations, slide transitions, embedded video/audio, clickable links, speaker notes and animated GIF pictures
+- Controller **On this slide** actions for PowerPoint decks: open external links on the presenter device, jump internal links, play/pause audio/video, seek the timeline, mute/volume and fire interactive animation triggers
+- `PRESENTATION_MAX_SLIDES` environment setting (default 80, range 1–1000) shared with the browser deck limit
+
+### Fixed
+
+- Rich presentation state, metadata and deck files now survive saves, reloads and server restarts
+- Replacing a rich deck reloads the projector iframe with the new HTML instead of showing the old deck
+- Replacing or discarding a live deck ends the live presentation first and reports the result in the setup status
+- Uploading PDF or image slides over a rich deck replaces it with a static deck instead of failing
+- Returning to the current slide keeps the controller's slide actions visible
+- Animated GIFs in rich decks are rendered through an HTML image overlay so they animate in Chromium-based browsers
+- Plain-language PowerPoint wording replaces internal "rich/interactive" UI labels, and the redundant rich-deck note was removed from the controller
+
+### Changed
+
+- The controller shows media controls inline (play/pause, timeline seek, mute and volume) and compact slide counters for PowerPoint decks
+- `GET /api/config` exposes `maxSlides`; the deck limit is enforced consistently on the server and in `/present`
+- Accessibility labels use plain wording ("Open slide N") and the PowerPoint deck note explains where links and media controls are
 
 ## 3.2.0 — 2026-12-07
 

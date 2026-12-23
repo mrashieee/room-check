@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-d8ff57?style=for-the-badge&amp;labelColor=101210" /></a>
-  <img alt="Version 3.2.0" src="https://img.shields.io/badge/version-3.2.0-d8ff57?style=for-the-badge&amp;labelColor=101210" />
+  <img alt="Version 3.3.0" src="https://img.shields.io/badge/version-3.3.0-d8ff57?style=for-the-badge&amp;labelColor=101210" />
   <img alt="Node.js 22.9 or newer" src="https://img.shields.io/badge/node-%E2%89%A522.9-d8ff57?style=for-the-badge&amp;labelColor=101210" />
   <img alt="Realtime WebSocket updates" src="https://img.shields.io/badge/realtime-WebSocket-ff6e4a?style=for-the-badge&amp;labelColor=101210" />
   <img alt="Tunnel ready" src="https://img.shields.io/badge/audience-tunnel--ready-72dff2?style=for-the-badge&amp;labelColor=101210" />
@@ -365,6 +365,7 @@ Configuration is optional and read from `.env` when using `npm start` or `npm ru
 | `UPDATE_CHECK` | `on` | Set to `off` to disable GitHub release checks |
 | `UPDATE_REPO` | `mrashieee/room-check` | GitHub repository used by the update checker |
 | `UPDATE_API_URL` | GitHub latest-release API | Optional override for a mirror or local test |
+| `PRESENTATION_MAX_SLIDES` | `80` | Maximum slides per deck (whole number 1–1000) |
 | `PRESENTATION_RETENTION_DAYS` | `7` | Delete inactive presentation folders older than this many days |
 | `BACKUP_KEEP` | `10` | Keep only the newest N backups created by `npm run backup-data` |
 
@@ -377,6 +378,7 @@ PUBLIC_URL=https://poll.example.com
 # SESSION_SECRET=replace-with-a-long-random-string
 # DATA_DIR=./.data
 # UPDATE_CHECK=on
+# PRESENTATION_MAX_SLIDES=80
 # PRESENTATION_RETENTION_DAYS=7
 # BACKUP_KEEP=10
 ```
@@ -704,7 +706,7 @@ server/
 ├── events.mjs             revision counter and broadcast scheduler
 ├── view.mjs               public state projections
 ├── persistence.mjs        atomic state/palette writes and restore
-├── presentation.mjs       deck lifecycle and slide storage
+├── presentation.mjs       deck lifecycle, PowerPoint conversion, slide storage and rich bridge
 └── interactions.mjs       poll, hands, survey and tie-break transitions
 state-machines.mjs         pure room/interaction phase contract
 public/
@@ -727,9 +729,11 @@ public/
 ├── landing.html            presentation / interaction landing page
 ├── landing.js              landing theme, customiser, fullscreen and session controls
 ├── present.html            projector setup and full-screen display
-├── present.js              slide upload, PDF conversion, display and controls
+├── present.js              slide upload, PDF/PowerPoint conversion, display and controls
 ├── controller.html         phone controller
-├── controller.js           controller pairing, slides, polls and hands
+├── controller.js           controller pairing, slides, PowerPoint actions, polls and hands
+├── profile-config.js       local profile avatar/color definitions
+├── profile-ui.js           guest and presenter profile dialogs
 ├── presentation.css        landing/present/controller/silent styles
 ├── share.html              audience QR/link card
 ├── share.js                share card QR and PNG export
@@ -767,13 +771,13 @@ CHANGELOG.md                release history
 LICENSE
 ```
 
-Stack: Node.js, Express, `ws`, `qrcode`, `pdfjs-dist`, and vanilla browser JavaScript.
+Stack: Node.js, Express, `ws`, `qrcode`, `pdfjs-dist`, `pptx2html` (MIT, pinned) and vanilla browser JavaScript.
 
 ## Limits
 
 | Item | Limit |
 | --- | --- |
-| Slides per deck | 80 |
+| Slides per deck | 80 by default (`PRESENTATION_MAX_SLIDES`, 1–1000) |
 | Slide file size | 25 MB each (PNG, JPG, WebP); PDFs over 100 MB are rejected client-side |
 | Poll answers | 2–10 |
 | Poll timer | 10–600 seconds, or manual (UI offers 30/60/90/120/manual; import allows 0/30/60/90/120) |
@@ -810,9 +814,11 @@ Public (no auth): `GET /api/config`, `GET /api/state`, `GET /api/theme`, `/api/t
 
 State responses include the derived `phase` and `interaction` fields, plus `presentation.phase/view`; the older `closed` field remains for compatibility. Interaction and room derivation live in `state-machines.mjs` (see [`docs/state-machines.md`](./docs/state-machines.md)).
 
-Host cookie required: everything under `/api/host/*` — setup, login, state, presentation CRUD/start/close/token, polls, surveys, sessions, hands, reveal, tie-break, reset, end, end-room, survey close, palettes, theme, logo.
+Host cookie required: everything under `/api/host/*` — setup, login, state, presentation CRUD/start/close/token, static and PowerPoint imports (`/api/host/presentation/import-office`, `/api/host/presentation/import-rich`), polls, surveys, sessions, hands, reveal, tie-break, reset, end, end-room, survey close, palettes, theme, logo and host profile (`/api/host/profile`).
 
-Controller (host cookie or `X-Controller-Token` header / `?token=`): `GET /api/controller/state`, `GET /api/presentation/slide/:id`, everything under `/api/presentation/*`.
+Public profile endpoint: `POST /api/profile` and `DELETE /api/profile` save or clear a local guest name/avatar.
+
+Controller (host cookie or `X-Controller-Token` header / `?token=`): `GET /api/controller/state`, `GET /api/presentation/slide/:id`, `GET /api/presentation/rich/:id`, `POST /api/presentation/rich/sync`, and everything under `/api/presentation/*`.
 
 Errors are JSON `{ error, code? }`; auth failures are `401`, bad input `400`, conflicts such as voting on a closed round `409`, rate limits `429`.
 
@@ -821,6 +827,14 @@ Errors are JSON `{ error, code? }`; auth failures are `401`, bad input `400`, co
 Target setup: Chromium desktop for the projector and host console (covered by the smoke suite), iPhone Safari and Android Chrome for the audience and controller, 1920×1080 projector with a 1366×768 fallback, and 390px phones. Real-device and physical-projector rehearsal is still pending; the checklist lives in `.github/ISSUE_TEMPLATE/event-rehearsal.md`.
 
 ## Roadmap
+
+### Shipped in 3.3.0
+
+- Local guest and presenter profiles with names, avatars and colors (no accounts).
+- Stable public links via named Cloudflare Tunnels and `PUBLIC_URL`, with quick-tunnel fallback.
+- Static PowerPoint/ODP slide import and a sandboxed PowerPoint player for `.pptx` decks with animations, transitions, embedded video/audio, links, speaker notes and GIFs.
+- Controller **On this slide** panel for links, media play/pause, timeline seek, mute, volume and animation triggers.
+- Configurable deck limit via `PRESENTATION_MAX_SLIDES` (default 80).
 
 ### Shipped in 3.2.0
 
@@ -845,7 +859,6 @@ Target setup: Chromium desktop for the projector and host console (covered by th
 - Real-device and projector validation (see the rehearsal issue template).
 - Slide transition controls between images/PDF pages: fade, push, wipe and duration, applied by the projector and controller without breaking fit/scroll.
 - Per-slide transition metadata saved with the deck, with safe defaults for older decks.
-- PowerPoint `.pptx` playback with animations, embedded media and links, sandboxed in an opaque-origin iframe while the static LibreOffice path remains the fallback for `.ppt`, `.odp` and unsupported decks.
 - Offline audience share card that can be generated without a running tunnel.
 
 ### Later
