@@ -123,6 +123,15 @@
           <button class="button button--primary" id="controller-next" type="button">Next →</button>
           <button class="button button--secondary controller-rotate" id="controller-rotate" type="button">Rotate slide</button>
         </div>
+        <section class="controller-notes" id="controller-notes" hidden>
+          <button class="button button--secondary controller-notes-toggle" id="controller-notes-toggle" type="button" aria-expanded="false" aria-controls="controller-notes-panel">
+            <span id="controller-notes-toggle-label">Show notes</span>
+          </button>
+          <div class="controller-notes-panel" id="controller-notes-panel" hidden>
+            <p class="controller-notes-heading" id="controller-notes-heading">Slide notes</p>
+            <p class="controller-notes-text" id="controller-notes-text"></p>
+          </div>
+        </section>
         <section class="controller-rich-actions" id="controller-rich-actions" aria-label="Slide actions" hidden>
           <p class="controller-rich-heading">On this slide</p>
           <div class="controller-rich-list" id="controller-rich-list"></div>

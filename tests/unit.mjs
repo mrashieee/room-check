@@ -870,6 +870,7 @@ try {
           { id: "s1:trigger:0", kind: "trigger", label: "Reveal", triggerIndex: 0 },
           { id: "bad", kind: "link", label: "Bad", linkType: "external", url: "javascript:alert(1)" },
         ],
+        notes: "Line 1\r\nLine 2\n\nLine 4",
       }),
     });
     assert.equal(response.status, 200);
@@ -880,6 +881,10 @@ try {
     assert.equal(state.presentation.rich.actions.length, 4);
     assert.equal(state.presentation.rich.actions[0].url, "https://example.com/docs");
     assert.equal(state.presentation.rich.actions[2].duration, 2.2);
+    assert.equal(state.presentation.rich.notes, "Line 1\nLine 2\n\nLine 4");
+    const audienceState = await (await fetch(base + "/api/state")).json();
+    assert.equal(audienceState.state.presentation.rich, undefined, "public state must not expose slide notes");
+    assert.equal(JSON.stringify(audienceState).includes("Line 4"), false);
 
     response = await hostFetch(base, cookie, "/api/presentation/control", {
       method: "POST",

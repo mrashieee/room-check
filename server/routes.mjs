@@ -43,6 +43,7 @@ export function registerRoutes(app, deps) {
     addPresentationSlide,
     convertOfficePresentation,
     importRichPresentation,
+    ensureRichBridge,
     syncRichPresentation,
     deletePresentationSlide,
     startPresentation,
@@ -311,7 +312,17 @@ app.get("/api/presentation/rich/:id", requireController, (req, res) => {
     "default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
   );
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.sendFile(file);
+  let html = fs.readFileSync(file, "utf8");
+  const upgraded = ensureRichBridge(html);
+  if (upgraded !== html) {
+    html = upgraded;
+    try {
+      fs.writeFileSync(file, html, { mode: 0o600 });
+    } catch {
+      // Serving the upgraded HTML still works even if the file is read-only.
+    }
+  }
+  res.send(html);
 });
 
 app.post("/api/presentation/rich/sync", requireController, (req, res, next) => {
@@ -321,6 +332,7 @@ app.post("/api/presentation/rich/sync", requireController, (req, res, next) => {
       req.body?.step,
       req.body?.steps,
       req.body?.actions,
+      req.body?.notes,
     );
     const slideToken = String(req.headers["x-controller-token"] || req.query?.token || "");
     res.json({

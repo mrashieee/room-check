@@ -13,6 +13,7 @@ All notable changes to Room Check are documented here.
 - Static PowerPoint/ODP import: `.ppt`, `.pps`, `.odp` and unsupported `.pptx` files convert through LibreOffice to PDF slide images
 - PowerPoint `.pptx`, `.pptm`, `.ppsx` and `.potx` playback through a sandboxed offline PowerPoint player (pinned `pptx2html`): animations, slide transitions, embedded video/audio, clickable links, speaker notes and animated GIF pictures
 - Controller **On this slide** actions for PowerPoint decks: open external links on the presenter device, jump internal links, play/pause audio/video, seek the timeline, mute/volume and fire interactive animation triggers
+- Controller **Show notes** option for PowerPoint decks, synced from the embedded player per slide and kept out of audience state
 - `PRESENTATION_MAX_SLIDES` environment setting (default 80, range 1–1000) shared with the browser deck limit
 
 ### Fixed
@@ -24,6 +25,8 @@ All notable changes to Room Check are documented here.
 - Returning to the current slide keeps the controller's slide actions visible
 - Animated GIFs in rich decks are rendered through an HTML image overlay so they animate in Chromium-based browsers
 - Changing the presentation title now saves automatically and updates the connected controller while the deck is ready or live
+- Long button labels and headings now wrap inside narrow phone screens instead of overflowing horizontally
+- Projector controls now stay hidden until the pointer moves near the bottom edge
 - `npm run share` falls back to a Serveo SSH tunnel when a Cloudflare quick-tunnel hostname does not resolve, and prints a concise local URL, public URL, port and tunnel provider summary
 - Plain-language PowerPoint wording replaces internal "rich/interactive" UI labels, and the redundant rich-deck note was removed from the controller
 

@@ -36,6 +36,7 @@ const displaySlide = document.querySelector("#present-slide");
 const richFrame = document.querySelector("#present-rich");
 const noSlidesView = document.querySelector("#present-no-slides");
 const displayLabel = document.querySelector("#present-display-label");
+const displayBar = document.querySelector(".present-display-bar");
 const interactionView = document.querySelector("#present-interaction");
 const interactionChip = document.querySelector("#present-interaction-chip");
 const interactionState = document.querySelector("#present-interaction-state");
@@ -82,6 +83,7 @@ let richLastSyncKey = "";
 let titleSaveTimer = null;
 let titleSaveBusy = false;
 let titleSaveAgain = false;
+let displayControlsTimer = null;
 const DISPLAY_RESUME_KEY = "roomcheck.present.display";
 const OFFICE_PRESENTATION_RE = /\.(ppt|pptx|pptm|pps|ppsx|pot|potx|odp)$/i;
 const RICH_PRESENTATION_RE = /\.(pptx|pptm|ppsx|potx)$/i;
@@ -600,6 +602,36 @@ async function removeSlide(slideId) {
   }
 }
 
+function showDisplayControls({ persist = false } = {}) {
+  if (!displayBar) return;
+  displayBar.classList.add("is-visible");
+  clearTimeout(displayControlsTimer);
+  displayControlsTimer = null;
+  if (!persist) {
+    displayControlsTimer = setTimeout(() => {
+      displayControlsTimer = null;
+      displayBar.classList.remove("is-visible");
+    }, 2400);
+  }
+}
+
+function hideDisplayControls() {
+  clearTimeout(displayControlsTimer);
+  displayControlsTimer = null;
+  displayBar?.classList.remove("is-visible");
+}
+
+function handleDisplayPointerMove(event) {
+  if (!displayBar || displayView.hidden) return;
+  if (displayBar.contains(event.target)) {
+    showDisplayControls({ persist: true });
+    return;
+  }
+  const zone = Math.max(132, displayBar.offsetHeight + 72);
+  if (event.clientY >= window.innerHeight - zone) showDisplayControls({ persist: true });
+  else hideDisplayControls();
+}
+
 function applyFitMode() {
   displayView.dataset.fit = fitMode;
   fitButton.textContent = fitMode === "page" ? "Fit width" : "Fit page";
@@ -622,6 +654,7 @@ function applyRemoteScroll() {
 }
 
 async function showDisplay() {
+  hideDisplayControls();
   if (presentation?.status === "live") {
     try {
       const payload = await request("/api/host/presentation/start", { method: "POST" });
@@ -648,6 +681,7 @@ function startDisplayPolling() {
 }
 
 function hideDisplayLocally() {
+  hideDisplayControls();
   if (displayView.hidden) return;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   rememberDisplay(false);
@@ -916,12 +950,12 @@ function handleRichCommand() {
   }
 }
 
-async function syncRichState(index, step, steps, actions) {
+async function syncRichState(index, step, steps, actions, notes) {
   if (!presentation || presentation.kind !== "rich") return;
   try {
     const payload = await request("/api/presentation/rich/sync", {
       method: "POST",
-      body: JSON.stringify({ index, step, steps, actions }),
+      body: JSON.stringify({ index, step, steps, actions, notes }),
     });
     if (payload?.presentation) {
       presentation = payload.presentation;
@@ -943,6 +977,12 @@ richFrame?.addEventListener("load", () => {
 window.addEventListener("message", (event) => {
   if (!richFrame || event.source !== richFrame.contentWindow) return;
   const data = event.data;
+  if (data && data.type === "roomcheck-rich-pointer") {
+    if (presentation?.kind !== "rich") return;
+    if (data.near) showDisplayControls({ persist: true });
+    else hideDisplayControls();
+    return;
+  }
   if (!data || data.type !== "roomcheck-rich-state") return;
   if (!presentation || presentation.kind !== "rich") return;
   if (richFrame.dataset.loaded !== "1") return;
@@ -950,10 +990,11 @@ window.addEventListener("message", (event) => {
   const step = Math.max(0, Math.floor(Number(data.step) || 0));
   const steps = Number.isFinite(Number(data.steps)) ? Math.max(0, Math.floor(Number(data.steps))) : 0;
   const actions = Array.isArray(data.actions) ? data.actions : [];
-  const key = `${index}:${step}:${steps}:${JSON.stringify(actions)}`;
+  const notes = typeof data.notes === "string" ? data.notes : "";
+  const key = `${index}:${step}:${steps}:${JSON.stringify(actions)}:${notes}`;
   if (key === richLastSyncKey) return;
   richLastSyncKey = key;
-  syncRichState(index, step, steps, actions);
+  syncRichState(index, step, steps, actions, notes);
 });
 
 function renderDisplay() {
@@ -1241,6 +1282,20 @@ fitButton.addEventListener("click", () => {
   control("fit", undefined, next);
 });
 displaySlide.addEventListener("load", () => requestAnimationFrame(applyRemoteScroll));
+displayView.addEventListener("pointermove", handleDisplayPointerMove);
+displayView.addEventListener("pointerdown", (event) => {
+  if (event.pointerType !== "mouse") showDisplayControls();
+});
+displayView.addEventListener("pointerleave", hideDisplayControls);
+displayBar?.addEventListener("pointerenter", () => showDisplayControls({ persist: true }));
+displayBar?.addEventListener("pointerleave", hideDisplayControls);
+displayBar?.addEventListener("focusin", () => showDisplayControls({ persist: true }));
+displayBar?.addEventListener("focusout", () => {
+  setTimeout(() => {
+    if (displayBar.contains(document.activeElement) || displayBar.matches(":hover")) return;
+    hideDisplayControls();
+  }, 150);
+});
 backButton.addEventListener("click", hideDisplayLocally);
 stopButton.addEventListener("click", endPresentationSession);
 endPresentationButton.addEventListener("click", endPresentationSession);

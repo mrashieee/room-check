@@ -39,6 +39,18 @@ const RICH_LINK_JUMPS = new Set([
   "endshow",
 ]);
 const RICH_ACTION_MAX_ITEMS = 40;
+const RICH_NOTES_MAX_CHARS = 8000;
+const RICH_BRIDGE_START = "<!-- roomcheck-rich-bridge:v2:start -->";
+const RICH_BRIDGE_END = "<!-- roomcheck-rich-bridge:v2:end -->";
+
+function sanitizeRichNotes(raw) {
+  if (typeof raw !== "string") return "";
+  const notes = raw.replace(/\r\n?/g, "\n").trim();
+  if (!notes) return "";
+  return notes.length > RICH_NOTES_MAX_CHARS
+    ? notes.slice(0, RICH_NOTES_MAX_CHARS - 1) + "…"
+    : notes;
+}
 
 function sanitizeRichActions(raw, slideCount) {
   if (!Array.isArray(raw)) return [];
@@ -129,6 +141,7 @@ function resetRichState(presentation, { keepTick = false } = {}) {
   presentation.richCommand = null;
   presentation.richCommands = [];
   presentation.richActions = [];
+  presentation.richNotes = "";
 }
 
 function richBridgeScript() {
@@ -330,6 +343,13 @@ function richBridgeScript() {
     }
     return true;
   }
+  function slideNotes(active) {
+    var notes = active && active.slideData && active.slideData.notes;
+    if (typeof notes !== "string") return "";
+    var text = notes.replace(/\\r\\n?/g, "\\n").trim();
+    if (text.length > 8000) text = text.slice(0, 7999) + "…";
+    return text;
+  }
   function state() {
     var active = player();
     if (!active) return null;
@@ -343,7 +363,8 @@ function richBridgeScript() {
       step: current.step,
       steps: current.steps,
       running: current.running,
-      actions: collected.items
+      actions: collected.items,
+      notes: slideNotes(active)
     };
   }
   function setupAnimatedGifs() {
@@ -380,7 +401,7 @@ function richBridgeScript() {
       }
       return item;
     });
-    return current.slide + ":" + current.step + ":" + current.steps + ":" + current.running + ":" + JSON.stringify(actions);
+    return current.slide + ":" + current.step + ":" + current.steps + ":" + current.running + ":" + JSON.stringify(actions) + ":" + (current.notes || "");
   }
   function send() {
     var current = state();
@@ -403,6 +424,13 @@ function richBridgeScript() {
       window.parent.postMessage({ type: "roomcheck-rich-error", message: String(error && error.message || error) }, "*");
     }
   });
+  var lastPointerNear = null;
+  document.addEventListener("pointermove", function (event) {
+    var near = event.clientY >= window.innerHeight - 140;
+    if (near === lastPointerNear) return;
+    lastPointerNear = near;
+    window.parent.postMessage({ type: "roomcheck-rich-pointer", near: near }, "*");
+  }, { passive: true });
   var last = "";
   setInterval(function () {
     var current = state();
@@ -435,10 +463,23 @@ function richBridgeScript() {
 </script>`;
 }
 
-function injectRichBridge(html) {
-  const bridge = richBridgeScript();
-  if (html.includes("</body>")) return html.replace("</body>", `${bridge}</body>`);
-  return html + bridge;
+export function ensureRichBridge(html) {
+  const source = String(html || "");
+  if (source.includes(RICH_BRIDGE_START)) return source;
+  let cleaned = source;
+  const start = cleaned.indexOf(RICH_BRIDGE_START);
+  if (start >= 0) {
+    const end = cleaned.indexOf(RICH_BRIDGE_END, start);
+    if (end >= 0) cleaned = cleaned.slice(0, start) + cleaned.slice(end + RICH_BRIDGE_END.length);
+  }
+  // Older injected bridge scripts were appended directly before </body>.
+  cleaned = cleaned.replace(
+    /\n?<script>\s*\(function \(\) \{\s*var pending = \[\];[\s\S]*?\}\)\(\);\s*<\/script>\s*(?=<\/body>|$)/,
+    "",
+  );
+  const bridge = `${RICH_BRIDGE_START}${richBridgeScript()}${RICH_BRIDGE_END}`;
+  if (cleaned.includes("</body>")) return cleaned.replace("</body>", `${bridge}</body>`);
+  return cleaned + bridge;
 }
 
 export function importRichPresentation(buffer, name) {
@@ -474,7 +515,7 @@ export function importRichPresentation(buffer, name) {
   if (slideCount > PRESENTATION_MAX_SLIDES) {
     throw new HttpError(400, `Keep the presentation to ${PRESENTATION_MAX_SLIDES} slides or fewer.`);
   }
-  const html = injectRichBridge(String(converted.html || ""));
+  const html = ensureRichBridge(String(converted.html || ""));
   const htmlBytes = Buffer.byteLength(html, "utf8");
   if (htmlBytes > PRESENTATION_RICH_MAX_HTML_BYTES) {
     throw new HttpError(413, "That PowerPoint is too large for animations and media. Try the static slide import.");
@@ -541,6 +582,7 @@ export function createPresentation(title) {
     richCommand: null,
     richCommands: [],
     richActions: [],
+    richNotes: "",
     currentIndex: 0,
     controllerToken: crypto.randomBytes(24).toString("base64url"),
     createdAt: Date.now(),
@@ -779,6 +821,7 @@ export function startPresentation() {
     presentation.richSteps = null;
     presentation.richCommands = [];
     presentation.richActions = [];
+    presentation.richNotes = "";
     queueRichCommand(presentation, { action: "goto", index: 0, instant: true });
   }
   presentation.startedAt = Date.now();
@@ -862,7 +905,10 @@ export function controlPresentation(action, index, fitMode, scroll, itemId, medi
       presentation.currentIndex = next;
       presentation.richStep = 0;
       presentation.richSteps = null;
-      if (changedSlide) presentation.richActions = [];
+      if (changedSlide) {
+        presentation.richActions = [];
+        presentation.richNotes = "";
+      }
       queueRichCommand(presentation, { action: "goto", index: next, instant: true });
     } else {
       throw new HttpError(400, "Unknown presentation action.");
@@ -913,7 +959,7 @@ export function controlPresentation(action, index, fitMode, scroll, itemId, medi
   return presentation;
 }
 
-export function syncRichPresentation(index, step, steps, actions) {
+export function syncRichPresentation(index, step, steps, actions, notes) {
   const presentation = state.presentation;
   if (!presentation || presentation.kind !== "rich") {
     throw new HttpError(404, "There is no PowerPoint presentation to sync.", "rich_missing");
@@ -944,6 +990,13 @@ export function syncRichPresentation(index, step, steps, actions) {
     const nextActions = sanitizeRichActions(actions, count);
     if (JSON.stringify(nextActions) !== JSON.stringify(presentation.richActions || [])) {
       presentation.richActions = nextActions;
+      changed = true;
+    }
+  }
+  if (typeof notes === "string") {
+    const nextNotes = sanitizeRichNotes(notes);
+    if ((presentation.richNotes || "") !== nextNotes) {
+      presentation.richNotes = nextNotes;
       changed = true;
     }
   }

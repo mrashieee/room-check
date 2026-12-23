@@ -39,6 +39,12 @@ const slidePanel = document.querySelector("#controller-slide-panel");
 const slideImage = document.querySelector("#controller-slide-image");
 const richActionsPanel = document.querySelector("#controller-rich-actions");
 const richActionsList = document.querySelector("#controller-rich-list");
+const notesSection = document.querySelector("#controller-notes");
+const notesToggle = document.querySelector("#controller-notes-toggle");
+const notesToggleLabel = document.querySelector("#controller-notes-toggle-label");
+const notesPanel = document.querySelector("#controller-notes-panel");
+const notesHeading = document.querySelector("#controller-notes-heading");
+const notesText = document.querySelector("#controller-notes-text");
 const counter = document.querySelector("#controller-counter");
 const fitWidthButton = document.querySelector("#controller-fit-width");
 const fitPageButton = document.querySelector("#controller-fit-page");
@@ -61,6 +67,7 @@ let pendingScroll = null;
 let lastScrollRatio = 0;
 let renderedScrollSlideKey = "";
 let richActionBusy = false;
+let notesOpen = false;
 let controlBusy = false;
 let refreshBusy = false;
 let serverOffset = 0;
@@ -311,6 +318,33 @@ function clearRichActions() {
   richActionsPanel.hidden = true;
   richActionsList.replaceChildren();
   richActionsPanel.dataset.signature = "";
+}
+
+function clearRichNotes() {
+  if (!notesSection) return;
+  notesSection.hidden = true;
+  if (notesPanel) notesPanel.hidden = true;
+}
+
+function renderRichNotes() {
+  if (!notesSection) return;
+  const rich = presentation?.kind === "rich" ? presentation.rich : null;
+  if (!rich || presentation.status !== "live") {
+    clearRichNotes();
+    return;
+  }
+  notesSection.hidden = false;
+  const index = Math.min(
+    Math.max(Number(presentation.currentIndex) || 0, 0),
+    Math.max(0, (Number(rich.slideCount) || 1) - 1),
+  );
+  const notes = typeof rich.notes === "string" ? rich.notes.trim() : "";
+  notesToggle.setAttribute("aria-expanded", notesOpen ? "true" : "false");
+  notesToggleLabel.textContent = notesOpen ? "Hide notes" : "Show notes";
+  notesPanel.hidden = !notesOpen;
+  notesHeading.textContent = `Slide ${index + 1} notes`;
+  notesText.textContent = notes || "No speaker notes on this slide.";
+  notesText.classList.toggle("controller-notes-empty", !notes);
 }
 
 function setRichActionsBusy(busy) {
@@ -580,10 +614,12 @@ function renderSlides() {
     prevButton.disabled = (index === 0 && step <= 0) || controlBusy;
     nextButton.disabled = (index >= slideCount - 1 && steps !== null && step >= steps) || controlBusy;
     renderSlideList(index);
+    renderRichNotes();
     renderRichActions();
     return;
   }
   clearRichActions();
+  clearRichNotes();
   slidePanel.classList.remove("is-rich");
   slideImage.hidden = noSlides;
   fitWidthButton.disabled = noSlides;
@@ -596,6 +632,7 @@ function renderSlides() {
     note.textContent = "No slides yet. Use Poll or Hands.";
     renderSlideList(0);
     clearRichActions();
+    clearRichNotes();
     return;
   }
   const index = Math.min(
@@ -1036,6 +1073,10 @@ fitWidthButton.addEventListener("click", () => control("fit", undefined, "width"
 fitPageButton.addEventListener("click", () => control("fit", undefined, "page"));
 slidePanel.addEventListener("scroll", queueScroll, { passive: true });
 slideImage.addEventListener("load", () => requestAnimationFrame(applyControllerScroll));
+notesToggle?.addEventListener("click", () => {
+  notesOpen = !notesOpen;
+  renderRichNotes();
+});
 pollAddOption.addEventListener("click", () => {
   const values = pollOptionValues();
   if (values.length < 10) renderPollOptionInputs([...values, ""]);

@@ -99,6 +99,17 @@ async function waitVisible(locator, timeout = 20_000) {
   await locator.waitFor({ state: "visible", timeout });
 }
 
+async function revealDisplayControls(page) {
+  const box = await page.locator("#present-display").boundingBox();
+  if (!box) return;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 24);
+  await page.waitForFunction(
+    () => document.querySelector(".present-display-bar")?.classList.contains("is-visible"),
+    null,
+    { timeout: 4000 },
+  );
+}
+
 function rgbToHex(value) {
   const match = value.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
   if (!match) return value;
@@ -351,6 +362,12 @@ async function main() {
     assert.equal(await text(hostPage.locator("#present-audience-mode")), "LAN");
     await hostPage.click("#present-start");
     await waitVisible(hostPage.locator("#present-display"), 20_000);
+    assert.equal(
+      await hostPage.locator(".present-display-bar").evaluate((el) => getComputedStyle(el).opacity),
+      "0",
+      "projector controls should stay hidden until the pointer is near them",
+    );
+    await revealDisplayControls(hostPage);
     if (fullscreenAllowed) {
       await hostPage.click("#present-fullscreen");
       await hostPage.waitForFunction(() => Boolean(document.fullscreenElement));
@@ -386,6 +403,7 @@ async function main() {
       return response.status;
     });
     assert.equal(headerPoll, 200);
+    await revealDisplayControls(hostPage);
     await hostPage.click("#present-back");
     await waitVisible(hostPage.locator("#present-setup"));
     await hostPage.reload({ waitUntil: "domcontentloaded" });
@@ -765,6 +783,7 @@ async function main() {
     await waitVisible(hostPage.locator("#present-start"));
     await hostPage.click("#present-start");
     await waitVisible(hostPage.locator("#present-display"));
+    await revealDisplayControls(hostPage);
     await hostPage.click("#present-stop");
     await hostPage.waitForURL((url) => url.pathname === "/thanks-host", { timeout: 15_000 });
     await waitVisible(hostPage.locator(".ended-copy h1"));

@@ -444,6 +444,7 @@ export function publicPresentation(presentation, { includeSlides = true, slideTo
                 actions: Array.isArray(presentation.richActions)
                   ? presentation.richActions.map((item) => ({ ...item }))
                   : [],
+                notes: typeof presentation.richNotes === "string" ? presentation.richNotes : "",
               }
             : null,
           richCommand: rich && presentation.richCommand ? { ...presentation.richCommand } : null,
@@ -718,6 +719,10 @@ export function normalizeStoredPresentation(raw) {
       richCommand: null,
       richCommands: [],
       richActions: [],
+      richNotes:
+        typeof raw.richNotes === "string"
+          ? raw.richNotes.replace(/\r\n?/g, "\n").slice(0, 8000)
+          : "",
       slides: [],
       currentIndex,
       controllerToken:
@@ -774,6 +779,7 @@ export function normalizeStoredPresentation(raw) {
     richCommand: null,
     richCommands: [],
     richActions: [],
+    richNotes: "",
     slides,
     currentIndex,
     controllerToken:
