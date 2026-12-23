@@ -42,7 +42,7 @@ It is **offline-first**: the presenter laptop owns the slides and the presentati
 - **Silent audience screen:** `/join` shows a calm attention screen, then switches to voting, hand raising or survey questions when the host starts them.
 - **Interactions page:** create polls and multi-question surveys, reveal results, run the wheel, customise the theme and manage backups. **End session** becomes **End interaction** while a poll, hands round or survey is open on a live deck.
 - **Works without a controller:** a live presentation can be ended from the host header or from **End presentation** in `/present` setup. `/present` also links to host controls for polls, surveys and hands.
-- **Tunnel-ready audience link:** run `npm run share` and the QR/link automatically use a temporary public HTTPS address.
+- **Tunnel-ready audience link:** run `npm run share` for a public HTTPS address; use a named Cloudflare Tunnel and `PUBLIC_URL` for one stable link.
 - **Share card:** `/share` shows the audience QR and link, with a downloadable 1920×1080 PNG for a slide.
 - **Thanks pages:** `/thanks` is the audience version with no host links; `/thanks-host` adds **Start another session** for host-side screens and returns to `/`. Both carry the support message, accented GitHub icon and GitHub QR.
 - **Audience standby:** when the host starts another session, the audience `/thanks` page returns automatically to `/join` standby.
@@ -226,13 +226,30 @@ This creates a temporary Cloudflare quick tunnel and starts Room Check with `PUB
 
 The first run may download a small tunnel helper. Cloudflare can take a minute or two to propagate a new hostname; wait for **Public link verified and ready** in the terminal before sharing the QR.
 
-Keep the process running for the whole event. The public URL is temporary and generally changes every time you restart `npm run share`.
+Keep the process running for the whole event. A quick tunnel URL is temporary and generally changes every time you restart `npm run share`; see **Stable public link** below for a named tunnel.
 
 The tunnel carries the website, API, WebSocket updates and—when a phone controller is paired—the slide preview images that controller requests. It does **not** send slides or video to audience phones. Audience phones receive the silent audience screen, not the projector.
 
 ### Custom domain or permanent URL
 
-For a stable URL, run Room Check behind a reverse proxy with HTTPS and set `PUBLIC_URL`. See [Permanent hosting and HTTPS](#permanent-hosting-and-https).
+### Stable public link
+
+A quick tunnel gets a new `trycloudflare.com` address each time it starts. For a link you can reuse for every event, use a **named Cloudflare Tunnel** on a domain you control:
+
+1. Add your domain to Cloudflare and create a named tunnel in the Cloudflare dashboard.
+2. Route a hostname such as `room.example.com` to the tunnel and point it at `http://localhost:3000`.
+3. Create a tunnel token (or use a local `cloudflared` config) and add both values to `.env`:
+
+```dotenv
+PUBLIC_URL=https://room.example.com
+CLOUDFLARE_TUNNEL_TOKEN=your-tunnel-token
+```
+
+4. Run `npm run share`. When `CLOUDFLARE_TUNNEL_TOKEN` is set, Room Check starts the named tunnel instead of a quick tunnel and keeps using `PUBLIC_URL`.
+
+The same link, QR code, bookmarks and browser profile storage survive restarts while the tunnel process is running. Keep `CLOUDFLARE_TUNNEL_TOKEN` out of git and terminal screenshots. If `PUBLIC_URL` is set without a token, `npm run share` starts the app without opening a new tunnel, assuming an existing reverse proxy or tunnel already points to this port.
+
+For a stable URL without Cloudflare, run Room Check behind a reverse proxy with HTTPS and set `PUBLIC_URL`. See [Permanent hosting and HTTPS](#permanent-hosting-and-https).
 
 ## 4. Build and run a presentation
 
@@ -339,6 +356,7 @@ Configuration is optional and read from `.env` when using `npm start` or `npm ru
 | `PORT` | `3000` | HTTP port |
 | `BIND_ADDRESS` | `0.0.0.0` | Network address the server binds to |
 | `PUBLIC_URL` | automatic | Public base URL used by the audience QR code |
+| `CLOUDFLARE_TUNNEL_TOKEN` | unset | Named Cloudflare Tunnel token for a stable `npm run share` link; requires `PUBLIC_URL` |
 | `DATA_DIR` | `./.data` | Directory for the password, session secret, presentation and poll state |
 | `SESSION_SECRET` | generated | Optional signing secret for host sessions (min 32 chars if set) |
 | `TRUST_PROXY` | `loopback` | Comma-separated trusted proxies for forwarding headers |
@@ -366,7 +384,8 @@ PUBLIC_URL=https://poll.example.com
 This is the address phones will use. It affects the QR code, the audience link and the share card, not the port the server listens on.
 
 - Same Wi-Fi: usually left unset; it falls back to the machine's LAN address.
-- Tunnel: `npm run share` sets it automatically.
+- Quick tunnel: `npm run share` sets it automatically to a temporary `trycloudflare.com` address.
+- Named tunnel: set it to your fixed tunnel hostname and set `CLOUDFLARE_TUNNEL_TOKEN`.
 - Reverse proxy or custom domain: set it to the full HTTPS origin, such as `https://poll.example.com`.
 
 Do not include a path after the origin.
@@ -543,7 +562,7 @@ Render, Railway, Fly.io, and VPS providers can all run the app. On free tiers, c
 | Phones on the same Wi-Fi cannot connect | Confirm both devices are on the same non-guest network, allow port 3000 through the firewall, or use `npm run share`. |
 | QR code points to `localhost` or the wrong address | Set `PUBLIC_URL`, or run `npm run share` and open `/share` again. |
 | Public link shows a Cloudflare 530 error right after startup | Wait for **Public link verified and ready**. If it persists, restart `npm run share`. |
-| Public link stopped working | The `npm run share` process was stopped or lost connectivity. Run it again; the URL will change. |
+| Public link stopped working | The `npm run share` process was stopped or lost connectivity. Run it again; a quick-tunnel URL changes, while a named tunnel keeps the same `PUBLIC_URL`. |
 | Audience cannot see the slides | That is by design. Slides stay on the projector. Audience phones show the silent prompt, poll, hands or survey screen. |
 | Controller QR does not pair | Make sure the presentation is ready or live, the phone and host are on the same app URL, and the controller link has not been rotated or closed. Use the host password fallback. |
 | PDF pages look blurry | Re-upload the PDF; pages are rendered in the browser at 1.5× scale and stored as images. Large decks take longer to process. |
@@ -723,7 +742,7 @@ public/
 ├── carnival.css            active design and customiser styles
 └── fonts/                  local fonts
 scripts/
-├── share.mjs               temporary Cloudflare tunnel
+├── share.mjs               quick or named Cloudflare tunnel
 ├── reset-password.mjs      password reset helper
 ├── backup-data.mjs         cross-platform .data backup
 ├── preflight.mjs           event-day readiness check
