@@ -671,6 +671,57 @@ try {
     }
   });
 
+  await test("guest and presenter profiles save, validate and clear", async () => {
+    const playerId = "profile-test-player-123456";
+    let response = await fetch(base + "/api/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId, name: "A", avatar: "🦊", color: "coral" }),
+    });
+    assert.equal(response.status, 400);
+
+    response = await fetch(base + "/api/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId, name: "Asha", avatar: "🦊", color: "coral" }),
+    });
+    assert.equal(response.status, 200);
+    let payload = await response.json();
+    assert.equal(payload.profile.name, "Asha");
+    assert.equal(payload.profile.avatar, "🦊");
+    assert.equal(payload.you.profile.name, "Asha");
+
+    response = await fetch(base + `/api/state?playerId=${playerId}`);
+    payload = await response.json();
+    assert.equal(payload.you.profile.name, "Asha");
+
+    response = await fetch(base + "/api/host/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Rashid", avatar: "🎤", color: "blue" }),
+    });
+    assert.equal(response.status, 401);
+
+    response = await hostFetch(base, cookie, "/api/host/profile", {
+      method: "POST",
+      body: JSON.stringify({ name: "Rashid", avatar: "🎤", color: "blue" }),
+    });
+    assert.equal(response.status, 200);
+    payload = await response.json();
+    assert.equal(payload.hostProfile.name, "Rashid");
+    const room = await (await fetch(base + "/api/state")).json();
+    assert.equal(room.state.hostProfile.name, "Rashid");
+
+    response = await fetch(base + "/api/profile", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId }),
+    });
+    assert.equal(response.status, 200);
+    payload = await response.json();
+    assert.equal(payload.you, null);
+  });
+
   await test("logout requires host auth", async () => {
     const response = await fetch(base + "/api/host/logout", {
       method: "POST",

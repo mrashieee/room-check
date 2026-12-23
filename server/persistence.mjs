@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR, LIMITS, OPTION_COLORS, PALETTES_FILE, STATE_FILE, THEME_LOGO_TYPES } from "./config.mjs";
 import { normalizeTheme } from "../public/theme-config.js";
+import { normalizeHostProfile, normalizeProfile } from "../public/profile-config.js";
 import {
   cleanString,
   normalizeQuestion,
@@ -40,6 +41,8 @@ export function persistState() {
       session: state.session,
       sessionClosedAt: state.sessionClosedAt || null,
       theme: state.theme,
+      profiles: state.profiles,
+      hostProfile: state.hostProfile,
     },
     null,
     2,
@@ -92,6 +95,8 @@ export function persistStateSync() {
           session: state.session,
           sessionClosedAt: state.sessionClosedAt || null,
           theme: state.theme,
+          profiles: state.profiles,
+          hostProfile: state.hostProfile,
         },
         null,
         2,
@@ -247,6 +252,15 @@ export function loadState() {
     state.session = null;
     state.sessionClosedAt = Number(raw?.sessionClosedAt) || null;
     state.theme = normalizeTheme(raw?.theme);
+    state.hostProfile = normalizeHostProfile(raw?.hostProfile);
+    state.profiles = {};
+    if (raw?.profiles && typeof raw.profiles === "object") {
+      for (const [playerId, value] of Object.entries(raw.profiles)) {
+        if (!/^[a-zA-Z0-9_-]{16,64}$/.test(playerId)) continue;
+        const profile = normalizeProfile(value);
+        if (profile) state.profiles[playerId] = profile;
+      }
+    }
     if (state.theme.logo) {
       const logoPath = path.join(DATA_DIR, `theme-logo.${THEME_LOGO_TYPES[state.theme.logo.type] || "bin"}`);
       if (!fs.existsSync(logoPath)) state.theme.logo = null;

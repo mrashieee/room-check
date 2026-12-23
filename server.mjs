@@ -32,6 +32,7 @@ import {
   TRUST_PROXY,
 } from "./server/config.mjs";
 import { cleanString, personalState, presentationSlidePath } from "./server/domain.mjs";
+import { normalizeHostProfile, normalizeProfile } from "./public/profile-config.js";
 import { HttpError } from "./server/errors.mjs";
 import { registerRoutes } from "./server/routes.mjs";
 import { broadcastState, getStateRev, setBroadcastSender, stopBroadcast } from "./server/events.mjs";
@@ -749,6 +750,22 @@ app.delete("/api/host/palettes/:id", requireHost, (req, res) => {
   res.json({ ok: true });
 });
 
+app.post("/api/host/profile", requireHost, (req, res, next) => {
+  try {
+    const profile = normalizeProfile(req.body);
+    if (!profile) {
+      throw new HttpError(400, "Choose a name between 2 and 24 characters.");
+    }
+    state.hostProfile = normalizeHostProfile(profile);
+    scheduleSave();
+    broadcastState();
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, hostProfile: state.hostProfile, rev: getStateRev() });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post("/api/host/theme", requireHost, (req, res, next) => {
   try {
     const nextTheme = normalizeTheme({
@@ -878,7 +895,7 @@ function statePayloadFor(client) {
     state: isHost
       ? publicState({ includeCounts: true, includeSlides: true })
       : publicState({ includeSlides: false }),
-    you: isHost ? null : personalState(state.round, client.playerId, state.survey),
+    you: isHost ? null : personalState(state.round, client.playerId, state.survey, state.profiles),
   };
 }
 
