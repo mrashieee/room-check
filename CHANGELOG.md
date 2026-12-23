@@ -13,7 +13,7 @@ All notable changes to Room Check are documented here.
 - Static PowerPoint/ODP import: `.ppt`, `.pps`, `.odp` and unsupported `.pptx` files convert through LibreOffice to PDF slide images
 - PowerPoint `.pptx`, `.pptm`, `.ppsx` and `.potx` playback through a sandboxed offline PowerPoint player (pinned `pptx2html`): animations, slide transitions, embedded video/audio, clickable links, speaker notes and animated GIF pictures
 - Controller **On this slide** actions for PowerPoint decks: open external links on the presenter device, jump internal links, play/pause audio/video, seek the timeline, mute/volume and fire interactive animation triggers
-- Controller **Show notes** option for PowerPoint decks, synced from the embedded player per slide and kept out of audience state
+- Controller **Show notes** option for PowerPoint decks, synced from the embedded player per slide and kept out of audience state; the projector player's notes overlay is disabled so notes stay controller-only
 - `PRESENTATION_MAX_SLIDES` environment setting (default 80, range 1–1000) shared with the browser deck limit
 
 ### Fixed

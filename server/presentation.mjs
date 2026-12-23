@@ -40,8 +40,8 @@ const RICH_LINK_JUMPS = new Set([
 ]);
 const RICH_ACTION_MAX_ITEMS = 40;
 const RICH_NOTES_MAX_CHARS = 8000;
-const RICH_BRIDGE_START = "<!-- roomcheck-rich-bridge:v2:start -->";
-const RICH_BRIDGE_END = "<!-- roomcheck-rich-bridge:v2:end -->";
+const RICH_BRIDGE_START = "<!-- roomcheck-rich-bridge:v3:start -->";
+const RICH_BRIDGE_END = "<!-- roomcheck-rich-bridge:v3:end -->";
 
 function sanitizeRichNotes(raw) {
   if (typeof raw !== "string") return "";
@@ -424,6 +424,14 @@ function richBridgeScript() {
       window.parent.postMessage({ type: "roomcheck-rich-error", message: String(error && error.message || error) }, "*");
     }
   });
+  function hideProjectorNotes() {
+    if (document.getElementById("roomcheck-hide-notes")) return;
+    var style = document.createElement("style");
+    style.id = "roomcheck-hide-notes";
+    style.textContent = ".pp-notes{display:none!important}.pp-ui button[data-a='notes']{display:none!important}";
+    (document.head || document.documentElement).appendChild(style);
+  }
+  hideProjectorNotes();
   var lastPointerNear = null;
   document.addEventListener("pointermove", function (event) {
     var near = event.clientY >= window.innerHeight - 140;
@@ -445,6 +453,7 @@ function richBridgeScript() {
       setTimeout(ready, 80);
       return;
     }
+    hideProjectorNotes();
     setupAnimatedGifs();
     try {
       while (pending.length && player()) apply(pending.shift());
@@ -467,10 +476,11 @@ export function ensureRichBridge(html) {
   const source = String(html || "");
   if (source.includes(RICH_BRIDGE_START)) return source;
   let cleaned = source;
-  const start = cleaned.indexOf(RICH_BRIDGE_START);
+  const start = cleaned.search(/<!-- roomcheck-rich-bridge:v\d+:start -->/);
   if (start >= 0) {
-    const end = cleaned.indexOf(RICH_BRIDGE_END, start);
-    if (end >= 0) cleaned = cleaned.slice(0, start) + cleaned.slice(end + RICH_BRIDGE_END.length);
+    const rest = cleaned.slice(start);
+    const endMatch = rest.match(/<!-- roomcheck-rich-bridge:v\d+:end -->/);
+    if (endMatch) cleaned = cleaned.slice(0, start) + rest.slice(endMatch.index + endMatch[0].length);
   }
   // Older injected bridge scripts were appended directly before </body>.
   cleaned = cleaned.replace(

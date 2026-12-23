@@ -833,6 +833,7 @@ try {
     assert.match(html, /pptxPlayer/);
     assert.match(html, /roomcheck-rich/);
     assert.match(html, /setupAnimatedGifs/);
+    assert.match(html, /roomcheck-hide-notes/);
 
     response = await hostFetch(base, cookie, "/api/host/presentation/start", {
       method: "POST",
