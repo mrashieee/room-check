@@ -806,6 +806,21 @@ try {
     });
     assert.equal(response.status, 409);
 
+    response = await hostFetch(base, cookie, "/api/presentation/control", {
+      method: "POST",
+      body: JSON.stringify({ action: "goto", index: 1 }),
+    });
+    assert.equal(response.status, 200);
+    state = await response.json();
+    assert.equal(state.presentation.rich.actions.length, 4);
+    response = await hostFetch(base, cookie, "/api/presentation/control", {
+      method: "POST",
+      body: JSON.stringify({ action: "goto", index: 0 }),
+    });
+    assert.equal(response.status, 200);
+    state = await response.json();
+    assert.equal(state.presentation.rich.actions.length, 0);
+
     response = await hostFetch(base, cookie, "/api/host/presentation/slides", {
       method: "POST",
       headers: { "Content-Type": "image/png", "X-Slide-Name": "blocked" },

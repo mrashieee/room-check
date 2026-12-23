@@ -307,6 +307,25 @@ function richBridgeScript() {
   function stateKey(current) {
     return current.slide + ":" + current.step + ":" + current.steps + ":" + current.running + ":" + JSON.stringify(current.actions || []);
   }
+  function setupMediaControls() {
+    var videos = document.querySelectorAll("video");
+    for (var i = 0; i < videos.length; i += 1) {
+      var video = videos[i];
+      if (video.dataset.roomcheckControls === "1") continue;
+      video.dataset.roomcheckControls = "1";
+      video.controls = true;
+      video.setAttribute("controls", "");
+      video.setAttribute("playsinline", "");
+      video.addEventListener("click", function (event) {
+        event.stopPropagation();
+      });
+      var wrap = video.closest ? video.closest(".pp-media") : null;
+      if (wrap) {
+        var btn = wrap.querySelector(".pp-media-btn");
+        if (btn) btn.style.display = "none";
+      }
+    }
+  }
   function send() {
     var current = state();
     if (!current) return;
@@ -342,6 +361,7 @@ function richBridgeScript() {
       setTimeout(ready, 80);
       return;
     }
+    setupMediaControls();
     try {
       while (pending.length && player()) apply(pending.shift());
     } catch (error) {
@@ -758,10 +778,11 @@ export function controlPresentation(action, index, fitMode, scroll, itemId) {
       if (!Number.isInteger(next) || next < 0 || next >= presentation.rich.slideCount) {
         throw new HttpError(400, "That slide does not exist.");
       }
+      const changedSlide = presentation.currentIndex !== next;
       presentation.currentIndex = next;
       presentation.richStep = 0;
       presentation.richSteps = null;
-      presentation.richActions = [];
+      if (changedSlide) presentation.richActions = [];
       queueRichCommand(presentation, { action: "goto", index: next, instant: true });
     } else {
       throw new HttpError(400, "Unknown presentation action.");
