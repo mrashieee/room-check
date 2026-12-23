@@ -440,6 +440,9 @@ export function publicPresentation(presentation, { includeSlides = true, slideTo
                 step: Number(presentation.richStep) || 0,
                 steps: Number.isFinite(Number(presentation.richSteps)) ? Number(presentation.richSteps) : null,
                 tick: Number(presentation.richTick) || 0,
+                actions: Array.isArray(presentation.richActions)
+                  ? presentation.richActions.map((item) => ({ ...item }))
+                  : [],
               }
             : null,
           richCommand: rich && presentation.richCommand ? { ...presentation.richCommand } : null,
@@ -699,6 +702,7 @@ export function normalizeStoredPresentation(raw) {
       richSteps: Number.isFinite(stepsRaw) && stepsRaw >= 0 ? stepsRaw : null,
       richCommand: null,
       richCommands: [],
+      richActions: [],
       slides: [],
       currentIndex,
       controllerToken:
@@ -754,6 +758,7 @@ export function normalizeStoredPresentation(raw) {
     richSteps: null,
     richCommand: null,
     richCommands: [],
+    richActions: [],
     slides,
     currentIndex,
     controllerToken:

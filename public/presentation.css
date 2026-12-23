@@ -1248,3 +1248,100 @@ a.landing-option:hover .landing-option-copy span {
   color: var(--color-ink);
   font-weight: 600;
 }
+
+.controller-rich-actions {
+  margin-top: 14px;
+  padding: 14px;
+  border: var(--rule-bar) solid var(--color-ink);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+}
+
+.controller-rich-heading {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.controller-rich-list {
+  display: grid;
+  gap: 8px;
+}
+
+.controller-rich-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: var(--rule-bar) solid var(--color-ink);
+  border-radius: var(--radius-card);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.controller-rich-action:hover,
+.controller-rich-action:focus-visible {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  box-shadow: 3px 3px 0 var(--color-ink);
+  outline: none;
+}
+
+.controller-rich-action:hover .controller-rich-action-meta,
+.controller-rich-action:focus-visible .controller-rich-action-meta {
+  color: inherit;
+}
+
+.controller-rich-action:disabled,
+.controller-rich-action.is-busy {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.controller-rich-action.is-playing {
+  border-color: var(--color-accent-2);
+}
+
+.controller-rich-action-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.controller-rich-action-label {
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.controller-rich-action-meta {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.controller-rich-badge {
+  flex: none;
+  padding: 4px 7px;
+  border: 1px solid var(--color-ink);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.controller-rich-action.is-playing .controller-rich-badge {
+  background: var(--color-accent);
+}

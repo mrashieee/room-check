@@ -30,6 +30,59 @@ import { clearInteractionTimers } from "./interactions.mjs";
 import { state } from "./runtime.mjs";
 
 const RICH_PRESENTATION_EXTENSIONS = new Set([".pptx", ".pptm", ".ppsx", ".potx"]);
+const RICH_LINK_JUMPS = new Set([
+  "nextslide",
+  "previousslide",
+  "firstslide",
+  "lastslide",
+  "lastslideviewed",
+  "endshow",
+]);
+const RICH_ACTION_MAX_ITEMS = 40;
+
+function sanitizeRichActions(raw, slideCount) {
+  if (!Array.isArray(raw)) return [];
+  const actions = [];
+  for (const entry of raw.slice(0, RICH_ACTION_MAX_ITEMS)) {
+    if (!entry || typeof entry !== "object") continue;
+    const id = cleanString(entry.id, 80);
+    const kind = entry.kind;
+    if (!id || !["link", "media", "trigger"].includes(kind)) continue;
+    const label =
+      cleanString(entry.label, 90) ||
+      (kind === "link" ? "Link" : kind === "media" ? "Media" : "Animation");
+    if (kind === "link") {
+      const linkType = ["external", "slide", "jump"].includes(entry.linkType) ? entry.linkType : "";
+      if (linkType === "external") {
+        const url = typeof entry.url === "string" ? entry.url.trim() : "";
+        if (!url || url.length > 500 || !/^(https?:|mailto:|tel:)/i.test(url)) continue;
+        actions.push({ id, kind, label, linkType, url });
+      } else if (linkType === "slide") {
+        const slide = Math.floor(Number(entry.slide));
+        if (!Number.isInteger(slide) || slide < 0 || slide >= slideCount) continue;
+        actions.push({ id, kind, label, linkType, slide });
+      } else if (linkType === "jump") {
+        const jump = typeof entry.jump === "string" ? entry.jump : "";
+        if (!RICH_LINK_JUMPS.has(jump)) continue;
+        actions.push({ id, kind, label, linkType, jump });
+      }
+    } else if (kind === "media") {
+      const media = entry.media === "audio" ? "audio" : "video";
+      const durationNum = Number(entry.duration);
+      const duration =
+        Number.isFinite(durationNum) && durationNum >= 0
+          ? Math.min(86400, Math.round(durationNum * 10) / 10)
+          : null;
+      actions.push({ id, kind, label, media, playing: Boolean(entry.playing), duration });
+    } else {
+      const triggerIndex = Math.floor(Number(entry.triggerIndex));
+      if (!Number.isInteger(triggerIndex) || triggerIndex < 0 || triggerIndex > 200) continue;
+      actions.push({ id, kind, label, triggerIndex });
+    }
+    if (actions.length >= RICH_ACTION_MAX_ITEMS) break;
+  }
+  return actions;
+}
 
 export function presentationDirFor(presentationId) {
   return path.join(PRESENTATION_DIR, presentationId);
@@ -56,6 +109,7 @@ function resetRichState(presentation, { keepTick = false } = {}) {
   presentation.richSteps = null;
   presentation.richCommand = null;
   presentation.richCommands = [];
+  presentation.richActions = [];
 }
 
 function richBridgeScript() {
@@ -64,6 +118,160 @@ function richBridgeScript() {
   var pending = [];
   function player() {
     return window.pptxPlayer || null;
+  }
+  function clean(value, max) {
+    var text = String(value || "").trim().replace(/[ \\t\\r\\n]+/g, " ");
+    if (text.length > max) text = text.slice(0, max - 1) + "…";
+    return text;
+  }
+  function currentSection(active) {
+    if (!active || !active.sections || active.cur < 0) return null;
+    return active.sections[active.cur] || null;
+  }
+  function elementLabel(el, fallback) {
+    var text = el ? clean(el.textContent, 90) : "";
+    if (!text && el && el.closest) {
+      var host = el.closest("[data-name]");
+      if (host) {
+        text = clean(host.textContent, 90) || clean(host.getAttribute("data-name"), 90);
+      }
+    }
+    if (!text && el && el.parentElement) {
+      var parent = el.parentElement.closest ? el.parentElement.closest("[data-name]") : null;
+      if (parent) text = clean(parent.getAttribute("data-name"), 90);
+      else text = clean(el.parentElement.textContent, 90);
+    }
+    if (!text && el) text = clean(el.getAttribute("title") || el.getAttribute("aria-label"), 90);
+    return text || fallback;
+  }
+  function safeUrl(url) {
+    var value = String(url || "").trim();
+    return /^(https?:|mailto:|tel:)/i.test(value) ? value.slice(0, 500) : "";
+  }
+  function jumpLabel(jump) {
+    var labels = {
+      nextslide: "Next slide",
+      previousslide: "Previous slide",
+      firstslide: "First slide",
+      lastslide: "Last slide",
+      lastslideviewed: "Last slide viewed",
+      endshow: "End show"
+    };
+    return labels[jump] || "Slide action";
+  }
+  function collectItems() {
+    var active = player();
+    var section = currentSection(active);
+    var items = [];
+    var refs = {};
+    if (!active || !section) return { items: items, refs: refs };
+    var prefix = "s" + active.cur + ":";
+    var anchors = section.querySelectorAll("a[href], a[data-slide], a[data-jump]");
+    var linkIndex = 0;
+    for (var i = 0; i < anchors.length; i += 1) {
+      var a = anchors[i];
+      if (!a.getAttribute("href") && a.dataset.slide === undefined && !a.dataset.jump) continue;
+      var id = prefix + "link:" + linkIndex;
+      var item = null;
+      if (a.dataset.slide !== undefined && a.dataset.slide !== "") {
+        var target = Number(a.dataset.slide);
+        if (Number.isInteger(target) && target >= 0) {
+          item = { id: id, kind: "link", label: elementLabel(a, "Go to slide " + (target + 1)), linkType: "slide", slide: target };
+          refs[id] = { kind: "slide", element: a, slide: target };
+        }
+      } else if (a.dataset.jump) {
+        var jump = String(a.dataset.jump);
+        item = { id: id, kind: "link", label: elementLabel(a, jumpLabel(jump)), linkType: "jump", jump: jump };
+        refs[id] = { kind: "jump", element: a, jump: jump };
+      } else {
+        var url = safeUrl(a.getAttribute("href"));
+        if (url) {
+          item = { id: id, kind: "link", label: elementLabel(a, "Open link " + (linkIndex + 1)), linkType: "external", url: url };
+          refs[id] = { kind: "external", element: a, url: url };
+        }
+      }
+      if (item) {
+        items.push(item);
+        linkIndex += 1;
+      }
+    }
+    var mediaNodes = section.querySelectorAll(".pp-media");
+    var mediaIndex = 0;
+    for (var m = 0; m < mediaNodes.length; m += 1) {
+      var node = mediaNodes[m];
+      var media = node.querySelector("video,audio");
+      if (!media) continue;
+      var mediaKind = node.getAttribute("data-media") || (media.tagName.toLowerCase() === "audio" ? "audio" : "video");
+      var rawMediaName = clean(node.getAttribute("data-name"), 60);
+      if (!rawMediaName || /^(Movie|Video|Audio|Media)[ ]*[0-9]+$/i.test(rawMediaName)) rawMediaName = "";
+      var mediaLabel = rawMediaName || ((mediaKind === "audio" ? "Audio " : "Video ") + (mediaIndex + 1));
+      var duration = Number(media.duration);
+      var durationValue = Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : null;
+      var mediaId = prefix + "media:" + mediaIndex;
+      items.push({
+        id: mediaId,
+        kind: "media",
+        label: mediaLabel,
+        media: mediaKind === "audio" ? "audio" : "video",
+        playing: !media.paused && !media.ended,
+        duration: durationValue
+      });
+      refs[mediaId] = { kind: "media", element: media };
+      mediaIndex += 1;
+    }
+    var timing = active.slideData && active.slideData.timing;
+    var triggers = (timing && timing.triggers) || [];
+    for (var t = 0; t < triggers.length; t += 1) {
+      var trigger = triggers[t];
+      var triggerId = prefix + "trigger:" + t;
+      var shape = null;
+      try {
+        var esc = String(trigger.spid || "").replace(/["\\\\]/g, "");
+        shape = section.querySelector('.pp-el[data-layer="slide"][data-spid="' + esc + '"]');
+      } catch (error) {}
+      var triggerLabel = shape ? elementLabel(shape, "") : "";
+      if (!triggerLabel) triggerLabel = "Animation trigger " + (t + 1);
+      items.push({ id: triggerId, kind: "trigger", label: triggerLabel, triggerIndex: t });
+      refs[triggerId] = { kind: "trigger", triggerIndex: t };
+    }
+    return { items: items, refs: refs };
+  }
+  function activate(itemId) {
+    var active = player();
+    if (!active) throw new Error("player_not_ready");
+    var collected = collectItems();
+    var ref = collected.refs[String(itemId || "")];
+    if (!ref) throw new Error("item_not_found");
+    if (ref.kind === "slide" || ref.kind === "jump") {
+      if (typeof active.handleLink === "function") {
+        active.handleLink(ref.element, { preventDefault: function () {}, stopPropagation: function () {} });
+      } else if (ref.kind === "slide") {
+        active.goto(ref.slide);
+      }
+      return;
+    }
+    if (ref.kind === "external") {
+      var win = window.open(ref.url, "_blank");
+      if (win) {
+        try { win.opener = null; } catch (error) {}
+      } else {
+        throw new Error("popup_blocked");
+      }
+      return;
+    }
+    if (ref.kind === "media") {
+      var media = ref.element;
+      if (media.paused || media.ended) {
+        var result = media.play();
+        if (result && typeof result.catch === "function") result.catch(function () {});
+      } else {
+        media.pause();
+      }
+      return;
+    }
+    if (ref.kind === "trigger" && typeof active.fireTrigger === "function") {
+      active.fireTrigger(ref.triggerIndex);
+    }
   }
   function apply(data) {
     var active = player();
@@ -75,22 +283,29 @@ function richBridgeScript() {
       for (var media of document.querySelectorAll("video,audio")) {
         try { media.pause(); } catch (error) {}
       }
+    } else if (data.action === "activate") {
+      activate(data.itemId);
     }
     return true;
   }
   function state() {
-    var player = window.pptxPlayer;
-    if (!player) return null;
-    var current = player.state();
-    var order = typeof player.order === "function" ? player.order() : [];
+    var active = player();
+    if (!active) return null;
+    var current = active.state();
+    var order = typeof active.order === "function" ? active.order() : [];
     var visible = order.indexOf(current.slide);
+    var collected = collectItems();
     return {
       slide: current.slide,
       visibleIndex: visible >= 0 ? visible : 0,
       step: current.step,
       steps: current.steps,
-      running: current.running
+      running: current.running,
+      actions: collected.items
     };
+  }
+  function stateKey(current) {
+    return current.slide + ":" + current.step + ":" + current.steps + ":" + current.running + ":" + JSON.stringify(current.actions || []);
   }
   function send() {
     var current = state();
@@ -117,7 +332,7 @@ function richBridgeScript() {
   setInterval(function () {
     var current = state();
     if (!current) return;
-    var key = current.slide + ":" + current.step + ":" + current.steps + ":" + current.running;
+    var key = stateKey(current);
     if (key === last) return;
     last = key;
     send();
@@ -134,7 +349,7 @@ function richBridgeScript() {
     }
     var current = state();
     if (current) {
-      last = current.slide + ":" + current.step + ":" + current.steps + ":" + current.running;
+      last = stateKey(current);
       send();
     }
   }
@@ -249,6 +464,7 @@ export function createPresentation(title) {
     richSteps: null,
     richCommand: null,
     richCommands: [],
+    richActions: [],
     currentIndex: 0,
     controllerToken: crypto.randomBytes(24).toString("base64url"),
     createdAt: Date.now(),
@@ -486,6 +702,7 @@ export function startPresentation() {
     presentation.richStep = 0;
     presentation.richSteps = null;
     presentation.richCommands = [];
+    presentation.richActions = [];
     queueRichCommand(presentation, { action: "goto", index: 0, instant: true });
   }
   presentation.startedAt = Date.now();
@@ -496,7 +713,7 @@ export function startPresentation() {
   return presentation;
 }
 
-export function controlPresentation(action, index, fitMode, scroll) {
+export function controlPresentation(action, index, fitMode, scroll, itemId) {
   const presentation = state.presentation;
   if (!presentation) throw new HttpError(404, "Presentation not found.", "presentation_missing");
   if (presentation.status !== "live") throw new HttpError(409, "The presentation is not live.", "presentation_not_live");
@@ -524,6 +741,16 @@ export function controlPresentation(action, index, fitMode, scroll) {
       presentation.fitMode = fitMode;
     } else if (action === "scroll" || action === "rotate") {
       return presentation;
+    } else if (action === "activate") {
+      const id = cleanString(itemId, 80);
+      if (!id) throw new HttpError(400, "Choose a slide action.");
+      const available =
+        Array.isArray(presentation.richActions) &&
+        presentation.richActions.some((item) => item.id === id);
+      if (!available) {
+        throw new HttpError(409, "That slide action is no longer available.", "rich_action_unavailable");
+      }
+      queueRichCommand(presentation, { action: "activate", itemId: id });
     } else if (action === "next" || action === "prev") {
       queueRichCommand(presentation, { action });
     } else if (action === "goto") {
@@ -534,6 +761,7 @@ export function controlPresentation(action, index, fitMode, scroll) {
       presentation.currentIndex = next;
       presentation.richStep = 0;
       presentation.richSteps = null;
+      presentation.richActions = [];
       queueRichCommand(presentation, { action: "goto", index: next, instant: true });
     } else {
       throw new HttpError(400, "Unknown presentation action.");
@@ -584,7 +812,7 @@ export function controlPresentation(action, index, fitMode, scroll) {
   return presentation;
 }
 
-export function syncRichPresentation(index, step, steps) {
+export function syncRichPresentation(index, step, steps, actions) {
   const presentation = state.presentation;
   if (!presentation || presentation.kind !== "rich") {
     throw new HttpError(404, "There is no rich presentation to sync.", "rich_missing");
@@ -610,6 +838,13 @@ export function syncRichPresentation(index, step, steps) {
   if (presentation.richSteps !== nextSteps) {
     presentation.richSteps = nextSteps;
     changed = true;
+  }
+  if (Array.isArray(actions)) {
+    const nextActions = sanitizeRichActions(actions, count);
+    if (JSON.stringify(nextActions) !== JSON.stringify(presentation.richActions || [])) {
+      presentation.richActions = nextActions;
+      changed = true;
+    }
   }
   if (changed) {
     scheduleSave();

@@ -270,6 +270,7 @@ app.post("/api/presentation/rich/sync", requireController, (req, res, next) => {
       req.body?.index,
       req.body?.step,
       req.body?.steps,
+      req.body?.actions,
     );
     const slideToken = String(req.headers["x-controller-token"] || req.query?.token || "");
     res.json({
@@ -626,6 +627,7 @@ app.post("/api/presentation/control", requireController, (req, res, next) => {
       req.body?.index,
       req.body?.fitMode,
       req.body?.scroll,
+      req.body?.itemId,
     );
     const slideToken = String(req.headers["x-controller-token"] || req.query?.token || "");
     res.json({

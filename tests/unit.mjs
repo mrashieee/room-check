@@ -769,13 +769,42 @@ try {
 
     response = await hostFetch(base, cookie, "/api/presentation/rich/sync", {
       method: "POST",
-      body: JSON.stringify({ index: 1, step: 2, steps: 3 }),
+      body: JSON.stringify({
+        index: 1,
+        step: 2,
+        steps: 3,
+        actions: [
+          { id: "s1:link:0", kind: "link", label: "Docs", linkType: "external", url: "https://example.com/docs" },
+          { id: "s1:link:1", kind: "link", label: "Jump", linkType: "slide", slide: 2 },
+          { id: "s1:media:0", kind: "media", label: "Clip", media: "video", playing: false, duration: 2.2 },
+          { id: "s1:trigger:0", kind: "trigger", label: "Reveal", triggerIndex: 0 },
+          { id: "bad", kind: "link", label: "Bad", linkType: "external", url: "javascript:alert(1)" },
+        ],
+      }),
     });
     assert.equal(response.status, 200);
     state = await response.json();
     assert.equal(state.presentation.currentIndex, 1);
     assert.equal(state.presentation.rich.step, 2);
     assert.equal(state.presentation.rich.steps, 3);
+    assert.equal(state.presentation.rich.actions.length, 4);
+    assert.equal(state.presentation.rich.actions[0].url, "https://example.com/docs");
+    assert.equal(state.presentation.rich.actions[2].duration, 2.2);
+
+    response = await hostFetch(base, cookie, "/api/presentation/control", {
+      method: "POST",
+      body: JSON.stringify({ action: "activate", itemId: "s1:media:0" }),
+    });
+    assert.equal(response.status, 200);
+    state = await response.json();
+    assert.equal(state.presentation.richCommand.action, "activate");
+    assert.equal(state.presentation.richCommand.itemId, "s1:media:0");
+
+    response = await hostFetch(base, cookie, "/api/presentation/control", {
+      method: "POST",
+      body: JSON.stringify({ action: "activate", itemId: "missing" }),
+    });
+    assert.equal(response.status, 409);
 
     response = await hostFetch(base, cookie, "/api/host/presentation/slides", {
       method: "POST",

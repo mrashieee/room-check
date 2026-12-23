@@ -831,16 +831,18 @@ function handleRichCommand() {
         index: Number(command.index) || 0,
         instant: Boolean(command.instant),
       });
+    } else if (command.action === "activate") {
+      sendRichMessage({ action: "activate", itemId: String(command.itemId || "") });
     }
   }
 }
 
-async function syncRichState(index, step, steps) {
+async function syncRichState(index, step, steps, actions) {
   if (!presentation || presentation.kind !== "rich") return;
   try {
     const payload = await request("/api/presentation/rich/sync", {
       method: "POST",
-      body: JSON.stringify({ index, step, steps }),
+      body: JSON.stringify({ index, step, steps, actions }),
     });
     if (payload?.presentation) {
       presentation = payload.presentation;
@@ -868,10 +870,11 @@ window.addEventListener("message", (event) => {
   const index = Math.max(0, Math.floor(Number(data.slide) || 0));
   const step = Math.max(0, Math.floor(Number(data.step) || 0));
   const steps = Number.isFinite(Number(data.steps)) ? Math.max(0, Math.floor(Number(data.steps))) : 0;
-  const key = `${index}:${step}:${steps}`;
+  const actions = Array.isArray(data.actions) ? data.actions : [];
+  const key = `${index}:${step}:${steps}:${JSON.stringify(actions)}`;
   if (key === richLastSyncKey) return;
   richLastSyncKey = key;
-  syncRichState(index, step, steps);
+  syncRichState(index, step, steps, actions);
 });
 
 function renderDisplay() {
