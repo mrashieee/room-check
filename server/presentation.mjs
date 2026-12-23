@@ -472,7 +472,7 @@ export function importRichPresentation(buffer, name) {
     // Some filesystems do not support chmod.
   }
   presentation.kind = "rich";
-  presentation.rich = { slideCount };
+  presentation.rich = { slideCount, version: crypto.randomUUID() };
   resetRichState(presentation);
   presentation.slides = [];
   presentation.currentIndex = 0;

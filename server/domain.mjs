@@ -437,6 +437,7 @@ export function publicPresentation(presentation, { includeSlides = true, slideTo
           rich: rich
             ? {
                 slideCount: rich.slideCount,
+                version: typeof rich.version === "string" && rich.version ? rich.version : "1",
                 step: Number(presentation.richStep) || 0,
                 steps: Number.isFinite(Number(presentation.richSteps)) ? Number(presentation.richSteps) : null,
                 tick: Number(presentation.richTick) || 0,
@@ -674,6 +675,16 @@ export function normalizeStoredPresentation(raw) {
 
   const richFile = path.join(PRESENTATION_DIR, raw.id, "rich.html");
   if ((raw.kind === "rich" || raw.rich) && fs.existsSync(richFile)) {
+    let richFileStamp = "1";
+    try {
+      richFileStamp = String(Math.round(fs.statSync(richFile).mtimeMs));
+    } catch {
+      // Fall back to a stable version if the file cannot be inspected.
+    }
+    const richVersion =
+      typeof raw.rich?.version === "string" && raw.rich.version
+        ? raw.rich.version
+        : richFileStamp;
     const slideCount = Math.floor(
       Math.min(
         Math.max(Number(raw.rich?.slideCount) || 1, 1),
@@ -696,7 +707,7 @@ export function normalizeStoredPresentation(raw) {
       scroll: Number.isFinite(Number(raw.scroll))
         ? Math.min(1, Math.max(0, Number(raw.scroll)))
         : 0,
-      rich: { slideCount },
+      rich: { slideCount, version: richVersion },
       richTick: Number(raw.richTick) || 0,
       richStep: Math.max(0, Number(raw.richStep) || 0),
       richSteps: Number.isFinite(stepsRaw) && stepsRaw >= 0 ? stepsRaw : null,

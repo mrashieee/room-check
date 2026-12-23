@@ -728,6 +728,7 @@ try {
     const payload = await response.json();
     assert.equal(payload.presentation.kind, "rich");
     assert.equal(payload.presentation.slideCount, 4);
+    assert.ok(payload.presentation.rich.version);
     assert.equal(payload.presentation.slides.length, 0);
     const token = payload.token;
     const presentationId = payload.presentation.id;

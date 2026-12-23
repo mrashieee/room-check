@@ -814,16 +814,25 @@ function ensureRichFrame() {
   if (!presentation || presentation.kind !== "rich") return;
   const id = presentation.id || "";
   const token = controllerToken || "";
-  if (!id || richFrame.dataset.richId === id && richFrame.dataset.richToken === token) return;
+  const version = String(presentation.rich?.version || "1");
+  if (
+    !id ||
+    (richFrame.dataset.richId === id &&
+      richFrame.dataset.richToken === token &&
+      richFrame.dataset.richVersion === version)
+  ) {
+    return;
+  }
   richFrame.dataset.richId = id;
   richFrame.dataset.richToken = token;
+  richFrame.dataset.richVersion = version;
   richFrame.dataset.loaded = "0";
   richLastSyncKey = "";
   richLastTick = Math.max(
     Number(presentation.rich?.tick) || 0,
     ...(Array.isArray(presentation.richCommands) ? presentation.richCommands : []).map((entry) => Number(entry?.tick) || 0),
   );
-  richFrame.src = `/api/presentation/rich/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}`;
+  richFrame.src = `/api/presentation/rich/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}&v=${encodeURIComponent(version)}`;
 }
 
 function handleRichCommand() {
