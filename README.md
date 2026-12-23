@@ -260,7 +260,7 @@ The header exposes two live actions:
 
 ### Slide files
 
-- Up to 80 slides.
+- Up to 80 slides by default; change `PRESENTATION_MAX_SLIDES` in `.env` (1–1000).
 - Up to 25 MB per slide.
 - PNG, JPG and WebP images.
 - PDF pages are rendered at high resolution and stored as slide images.

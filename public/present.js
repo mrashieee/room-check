@@ -76,6 +76,7 @@ let displayRefreshBusy = false;
 let lastDisplayRev = 0;
 let serverOffset = 0;
 let controlBusy = false;
+let maxSlides = 80;
 let richLastTick = 0;
 let richLastSyncKey = "";
 const DISPLAY_RESUME_KEY = "roomcheck.present.display";
@@ -118,6 +119,9 @@ function showThanks() {
 }
 
 function applyAudienceConfig(config) {
+  if (Number.isInteger(config?.maxSlides) && config.maxSlides > 0) {
+    maxSlides = config.maxSlides;
+  }
   audienceJoinUrl = config?.joinUrl || "";
   if (!audienceJoinUrl) {
     audienceMode.textContent = "Unavailable";
@@ -398,7 +402,7 @@ async function uploadPdf(file) {
   const pdf = await pdfjs.getDocument({ data }).promise;
   let truncated = false;
   try {
-    const available = Math.max(0, 80 - (presentation?.slides.length || 0));
+    const available = Math.max(0, maxSlides - (presentation?.slides.length || 0));
     const pages = Math.min(pdf.numPages, available);
     if (pages === 0) throw new Error("The deck already has the maximum number of slides.");
     await ensureImageDeck();
@@ -527,7 +531,7 @@ async function handleFiles(files) {
     if (importedRich) notes.push("PowerPoint slides ready: animations, embedded video and links play from the projector.");
     if (importedOffice) notes.push("PowerPoint/ODP pages were rendered as static slides; animations and video are not imported yet.");
     if (deckReplacedFromRich && !importedRich) notes.push("The PowerPoint deck was replaced with static slides.");
-    if (truncatedDeck) notes.push("The deck limit is 80 slides; extra pages were skipped.");
+    if (truncatedDeck) notes.push(`The deck limit is ${maxSlides} slides; extra pages were skipped.`);
     setStatus(notes.length ? `${readyMessage} ${notes.join(" ")}` : readyMessage);
   } catch (error) {
     setStatus(error?.message || "Could not add that file.", { error: true });

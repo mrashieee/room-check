@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import express from "express";
 import QRCode from "qrcode";
-import { JOIN_URL, IS_PUBLIC, LIMITS, PUBLIC_DIR, THEME_LOGO_TYPES, TIEBREAK_MS } from "./config.mjs";
+import { JOIN_URL, IS_PUBLIC, LIMITS, PRESENTATION_MAX_SLIDES, PUBLIC_DIR, THEME_LOGO_TYPES, TIEBREAK_MS } from "./config.mjs";
 import {
   allOptions,
   buildResults,
@@ -144,6 +144,7 @@ app.get("/api/config", (req, res) => {
     joinUrl: JOIN_URL,
     publicUrl: IS_PUBLIC,
     title: "Room Check",
+    maxSlides: PRESENTATION_MAX_SLIDES,
     limits: LIMITS,
   });
 });

@@ -126,7 +126,17 @@ export const PRESENTATION_SLIDE_TYPES = new Map([
   ["image/jpeg", "jpg"],
   ["image/webp", "webp"],
 ]);
-export const PRESENTATION_MAX_SLIDES = 80;
+export const PRESENTATION_MAX_SLIDES = (() => {
+  const raw = process.env.PRESENTATION_MAX_SLIDES;
+  if (raw === undefined || raw === "") return 80;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 1000) {
+    throw new Error(
+      `Invalid PRESENTATION_MAX_SLIDES "${raw}". Use a whole number between 1 and 1000.`,
+    );
+  }
+  return value;
+})();
 export const PRESENTATION_SLIDE_MAX_BYTES = 25 * 1024 * 1024;
 export const PRESENTATION_OFFICE_MAX_BYTES = 100 * 1024 * 1024;
 export const PRESENTATION_OFFICE_EXTENSIONS = new Set([
