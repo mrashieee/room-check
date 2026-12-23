@@ -832,7 +832,12 @@ function handleRichCommand() {
         instant: Boolean(command.instant),
       });
     } else if (command.action === "activate") {
-      sendRichMessage({ action: "activate", itemId: String(command.itemId || "") });
+      sendRichMessage({
+        action: "activate",
+        itemId: String(command.itemId || ""),
+        ...(command.mediaAction ? { mediaAction: String(command.mediaAction) } : {}),
+        ...(command.value !== undefined ? { value: command.value } : {}),
+      });
     }
   }
 }

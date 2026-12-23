@@ -38,7 +38,7 @@ It is **offline-first**: the presenter laptop owns the slides and the presentati
 - **Guided onboarding:** `/how-to` explains the presenter, projector, audience phone and results flow with real screenshots, and is linked from every page.
 - **Projector slides:** upload images, PDF, or PowerPoint/ODP files, and show the deck full-screen at `/present`. `.pptx` files use a sandboxed rich player with animations, slide transitions, embedded video/audio and clickable links; `.ppt`, `.odp` and unsupported files fall back to static LibreOffice slides.
 - **No-slide sessions:** start a controller session without a deck for polls, hands and surveys. The controller QR appears before the session starts.
-- **Phone controller:** pair a phone by QR or host password, then change slides, fit the projector, scroll tall slides, run quick polls and raise Live Hands. On rich decks it also lists the current slide's links, media play/pause controls and animation triggers. It also works without slides.
+- **Phone controller:** pair a phone by QR or host password, then change slides, fit the projector, scroll tall slides, run quick polls and raise Live Hands. On rich decks it also lists the current slide's links, media controls (play/pause, timeline seek, mute and volume) and animation triggers. It also works without slides.
 - **Silent audience screen:** `/join` shows a calm attention screen, then switches to voting, hand raising or survey questions when the host starts them.
 - **Interactions page:** create polls and multi-question surveys, reveal results, run the wheel, customise the theme and manage backups. **End session** becomes **End interaction** while a poll, hands round or survey is open on a live deck.
 - **Works without a controller:** a live presentation can be ended from the host header or from **End presentation** in `/present` setup. `/present` also links to host controls for polls, surveys and hands.
@@ -243,7 +243,7 @@ For a stable URL, run Room Check behind a reverse proxy with HTTPS and set `PUBL
 4. Use the slide list to check the order and rotate slides if needed.
 5. Press **Start presentation**.
 6. Scan the controller QR with your phone, or open `/controller` and sign in with the host password.
-7. Use the controller to move between slides, change **Fit width / Fit page**, scroll tall slides, run quick polls and raise Live Hands. On rich decks, the **On this slide** panel lets the presenter open links from the phone, play or pause embedded media on the projector, and fire interactive animation triggers.
+7. Use the controller to move between slides, change **Fit width / Fit page**, scroll tall slides, run quick polls and raise Live Hands. On rich decks, the **On this slide** panel lets the presenter open links from the phone, control embedded audio/video (play/pause, timeline seek, mute and volume) on the projector, and fire interactive animation triggers.
 8. Put the projector in full-screen mode. The presentation display hides its controls and shows the deck.
 9. The audience scans the audience QR from `/share` or opens `/join`. Their phone stays silent and shows the current prompt.
 

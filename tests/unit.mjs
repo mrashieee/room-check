@@ -802,6 +802,21 @@ try {
 
     response = await hostFetch(base, cookie, "/api/presentation/control", {
       method: "POST",
+      body: JSON.stringify({ action: "activate", itemId: "s1:media:0", mediaAction: "seek", value: 1.2 }),
+    });
+    assert.equal(response.status, 200);
+    state = await response.json();
+    assert.equal(state.presentation.richCommand.mediaAction, "seek");
+    assert.equal(state.presentation.richCommand.value, 1.2);
+
+    response = await hostFetch(base, cookie, "/api/presentation/control", {
+      method: "POST",
+      body: JSON.stringify({ action: "activate", itemId: "s1:media:0", mediaAction: "seek", value: -1 }),
+    });
+    assert.equal(response.status, 400);
+
+    response = await hostFetch(base, cookie, "/api/presentation/control", {
+      method: "POST",
       body: JSON.stringify({ action: "activate", itemId: "missing" }),
     });
     assert.equal(response.status, 409);

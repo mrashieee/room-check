@@ -241,12 +241,15 @@ function render() {
   }
 }
 
-function formatMediaDuration(seconds) {
-  const total = Math.max(0, Math.round(Number(seconds) || 0));
-  if (!total) return "";
+function formatMediaDuration(seconds, mode = "round") {
+  const value = Math.max(0, Number(seconds) || 0);
+  let total = Math.round(value);
+  if (mode === "floor") total = Math.floor(value);
+  else if (mode === "ceil") total = Math.ceil(value);
+  if (!total) return "0:00";
   const mins = Math.floor(total / 60);
   const secs = total % 60;
-  return `${mins}:${String(secs).padStart(2, "0")}`;
+  return mins + ":" + String(secs).padStart(2, "0");
 }
 
 function richActionMeta(item) {
@@ -256,12 +259,12 @@ function richActionMeta(item) {
       try {
         const url = new URL(item.url);
         const host = url.protocol === "http:" || url.protocol === "https:" ? url.host : item.url;
-        return `${host} · opens in a new tab`;
+        return host + " · opens in a new tab";
       } catch {
         return "Opens in a new tab";
       }
     }
-    if (item.linkType === "slide") return `Jumps to slide ${Number(item.slide) + 1}`;
+    if (item.linkType === "slide") return "Jumps to slide " + (Number(item.slide) + 1);
     const jumpLabels = {
       nextslide: "Next slide",
       previousslide: "Previous slide",
@@ -274,8 +277,9 @@ function richActionMeta(item) {
   }
   if (item.kind === "media") {
     const kind = item.media === "audio" ? "Audio" : "Video";
-    const duration = formatMediaDuration(item.duration);
-    const state = item.playing ? "Playing" : "Paused";
+    const duration = item.duration ? formatMediaDuration(item.duration) : "";
+    let state = item.playing ? "Playing" : "Paused";
+    if (item.muted) state += " · muted";
     return [kind, duration, state].filter(Boolean).join(" · ");
   }
   if (item.kind === "trigger") return "Plays the animation trigger on the projector";
@@ -284,8 +288,23 @@ function richActionMeta(item) {
 
 function richActionBadge(item) {
   if (item.kind === "link") return item.linkType === "external" ? "Open ↗" : "Go";
-  if (item.kind === "media") return item.playing ? "Pause" : "Play";
   return "Trigger";
+}
+
+function richActionsStructure(actions) {
+  return JSON.stringify(
+    actions.map((item) => {
+      if (!item || typeof item !== "object") return item;
+      if (item.kind !== "media") return item;
+      const copy = { ...item };
+      delete copy.playing;
+      delete copy.currentTime;
+      delete copy.muted;
+      delete copy.volume;
+      delete copy.duration;
+      return copy;
+    }),
+  );
 }
 
 function clearRichActions() {
@@ -297,10 +316,167 @@ function clearRichActions() {
 
 function setRichActionsBusy(busy) {
   if (!richActionsList) return;
-  richActionsList.querySelectorAll(".controller-rich-action").forEach((control) => {
-    if (control.tagName === "BUTTON") control.disabled = busy;
-    else control.classList.toggle("is-busy", busy);
+  richActionsList.querySelectorAll("button, input").forEach((control) => {
+    control.disabled = busy;
   });
+  richActionsList.querySelectorAll("a").forEach((control) => {
+    control.classList.toggle("is-busy", busy);
+  });
+}
+
+function createRichActionControl(item) {
+  const external = item.kind === "link" && item.linkType === "external";
+  let control;
+  if (external) {
+    control = document.createElement("a");
+    if (/^(https?:|mailto:|tel:)/i.test(String(item.url || ""))) control.href = item.url;
+    control.target = "_blank";
+    control.rel = "noopener noreferrer";
+  } else {
+    control = document.createElement("button");
+    control.type = "button";
+    control.addEventListener("click", () => activateRichAction(item.id));
+  }
+  control.className = "controller-rich-action";
+  const main = document.createElement("span");
+  main.className = "controller-rich-action-main";
+  const label = document.createElement("span");
+  label.className = "controller-rich-action-label";
+  label.textContent = item.label || "Slide action";
+  const meta = document.createElement("span");
+  meta.className = "controller-rich-action-meta";
+  meta.textContent = richActionMeta(item);
+  main.append(label, meta);
+  const badge = document.createElement("span");
+  badge.className = "controller-rich-badge";
+  badge.textContent = richActionBadge(item);
+  control.append(main, badge);
+  return control;
+}
+
+function createRichMediaCard(item) {
+  const card = document.createElement("div");
+  card.className = "controller-rich-media";
+  card.dataset.itemId = item.id;
+
+  const top = document.createElement("div");
+  top.className = "controller-rich-media-top";
+  const main = document.createElement("span");
+  main.className = "controller-rich-action-main";
+  const label = document.createElement("span");
+  label.className = "controller-rich-action-label";
+  label.textContent = item.label || (item.media === "audio" ? "Audio" : "Video");
+  const meta = document.createElement("span");
+  meta.className = "controller-rich-action-meta";
+  main.append(label, meta);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "controller-rich-media-button controller-rich-media-toggle";
+  toggle.addEventListener("click", () => sendRichMediaCommand(item.id, "toggle"));
+  top.append(main, toggle);
+
+  const timeline = document.createElement("div");
+  timeline.className = "controller-rich-media-row";
+  const seek = document.createElement("input");
+  seek.type = "range";
+  seek.className = "controller-rich-range controller-rich-media-seek";
+  seek.min = "0";
+  seek.step = "0.1";
+  seek.value = "0";
+  seek.setAttribute("aria-label", "Seek " + (item.label || "media"));
+  seek.addEventListener("input", () => {
+    seek.dataset.dragging = "1";
+    const time = card.querySelector(".controller-rich-time");
+    const duration = Number(seek.max) || 0;
+    if (time) {
+      time.textContent =
+        formatMediaDuration(seek.value, "floor") + " / " + (duration ? formatMediaDuration(duration) : "--:--");
+    }
+  });
+  seek.addEventListener("change", () => {
+    delete seek.dataset.dragging;
+    sendRichMediaCommand(item.id, "seek", Number(seek.value));
+  });
+  const time = document.createElement("span");
+  time.className = "controller-rich-time";
+  timeline.append(seek, time);
+
+  const volumeRow = document.createElement("div");
+  volumeRow.className = "controller-rich-media-row controller-rich-volume-row";
+  const mute = document.createElement("button");
+  mute.type = "button";
+  mute.className = "controller-rich-media-button controller-rich-mute";
+  mute.addEventListener("click", () => {
+    sendRichMediaCommand(item.id, "mute", card.dataset.muted !== "1");
+  });
+  const volume = document.createElement("input");
+  volume.type = "range";
+  volume.className = "controller-rich-range controller-rich-media-volume";
+  volume.min = "0";
+  volume.max = "1";
+  volume.step = "0.05";
+  volume.value = "1";
+  volume.setAttribute("aria-label", "Volume for " + (item.label || "media"));
+  volume.addEventListener("input", () => {
+    volume.dataset.dragging = "1";
+  });
+  volume.addEventListener("change", () => {
+    delete volume.dataset.dragging;
+    sendRichMediaCommand(item.id, "volume", Number(volume.value));
+  });
+  volumeRow.append(mute, volume);
+
+  card.append(top, timeline, volumeRow);
+  return card;
+}
+
+function updateRichMediaCard(card, item) {
+  const durationValue = Number(item.duration);
+  const duration = Number.isFinite(durationValue) && durationValue > 0 ? durationValue : 0;
+  const currentValue = Number(item.currentTime);
+  const currentTime = Number.isFinite(currentValue) && currentValue > 0 ? currentValue : 0;
+  card.dataset.duration = String(duration);
+  card.dataset.muted = item.muted ? "1" : "0";
+  card.classList.toggle("is-playing", Boolean(item.playing));
+
+  const toggle = card.querySelector(".controller-rich-media-toggle");
+  if (toggle) {
+    toggle.textContent = item.playing ? "Pause" : "Play";
+    toggle.setAttribute("aria-label", (item.playing ? "Pause " : "Play ") + (item.label || "media"));
+  }
+  const meta = card.querySelector(".controller-rich-action-meta");
+  if (meta) meta.textContent = richActionMeta(item);
+
+  const seek = card.querySelector(".controller-rich-media-seek");
+  const time = card.querySelector(".controller-rich-time");
+  if (seek) {
+    seek.max = String(duration || Math.max(currentTime, 1));
+    const dragging = seek.dataset.dragging === "1";
+    if (!dragging && document.activeElement !== seek) {
+      seek.value = String(Math.min(currentTime, Number(seek.max) || currentTime));
+    }
+    const position = dragging ? Number(seek.value) : currentTime;
+    if (time) {
+      time.textContent =
+        formatMediaDuration(position, "floor") + " / " + (duration ? formatMediaDuration(duration) : "--:--");
+    }
+  }
+
+  const mute = card.querySelector(".controller-rich-mute");
+  if (mute) {
+    const muted = Boolean(item.muted);
+    mute.textContent = muted ? "Unmute" : "Mute";
+    mute.setAttribute("aria-pressed", muted ? "true" : "false");
+    mute.setAttribute("aria-label", (muted ? "Unmute " : "Mute ") + (item.label || "media"));
+  }
+  const volume = card.querySelector(".controller-rich-media-volume");
+  if (volume) {
+    const dragging = volume.dataset.dragging === "1";
+    if (!dragging && document.activeElement !== volume) {
+      if (item.muted) volume.value = "0";
+      else volume.value = String(typeof item.volume === "number" ? item.volume : 1);
+    }
+  }
 }
 
 function renderRichActions() {
@@ -311,42 +487,24 @@ function renderRichActions() {
     clearRichActions();
     return;
   }
-  const signature = JSON.stringify(actions);
+  const signature = richActionsStructure(actions);
   richActionsPanel.hidden = false;
-  if (richActionsPanel.dataset.signature === signature) return;
-  richActionsPanel.dataset.signature = signature;
-  richActionsList.replaceChildren();
-  for (const item of actions) {
-    if (!item || !item.id) continue;
-    const external = item.kind === "link" && item.linkType === "external";
-    let control;
-    if (external) {
-      control = document.createElement("a");
-      if (/^(https?:|mailto:|tel:)/i.test(String(item.url || ""))) control.href = item.url;
-      control.target = "_blank";
-      control.rel = "noopener noreferrer";
-    } else {
-      control = document.createElement("button");
-      control.type = "button";
-      control.addEventListener("click", () => activateRichAction(item.id));
+  if (richActionsPanel.dataset.signature !== signature) {
+    richActionsPanel.dataset.signature = signature;
+    richActionsList.replaceChildren();
+    for (const item of actions) {
+      if (!item || !item.id) continue;
+      richActionsList.append(item.kind === "media" ? createRichMediaCard(item) : createRichActionControl(item));
     }
-    control.className = "controller-rich-action";
-    if (item.kind === "media" && item.playing) control.classList.add("is-playing");
-    const main = document.createElement("span");
-    main.className = "controller-rich-action-main";
-    const label = document.createElement("span");
-    label.className = "controller-rich-action-label";
-    label.textContent = item.label || "Slide action";
-    const meta = document.createElement("span");
-    meta.className = "controller-rich-action-meta";
-    meta.textContent = richActionMeta(item);
-    main.append(label, meta);
-    const badge = document.createElement("span");
-    badge.className = "controller-rich-badge";
-    badge.textContent = richActionBadge(item);
-    control.append(main, badge);
-    richActionsList.append(control);
   }
+  const mediaItems = new Map();
+  for (const item of actions) {
+    if (item && item.kind === "media") mediaItems.set(item.id, item);
+  }
+  richActionsList.querySelectorAll(".controller-rich-media").forEach((card) => {
+    const item = mediaItems.get(card.dataset.itemId);
+    if (item) updateRichMediaCard(card, item);
+  });
 }
 
 async function activateRichAction(itemId) {
@@ -369,7 +527,32 @@ async function activateRichAction(itemId) {
   } finally {
     richActionBusy = false;
     setRichActionsBusy(false);
-    if (richActionsPanel) richActionsPanel.dataset.signature = "";
+    renderRichActions();
+  }
+}
+
+async function sendRichMediaCommand(itemId, mediaAction, value) {
+  if (richActionBusy || !itemId) return;
+  richActionBusy = true;
+  setRichActionsBusy(true);
+  try {
+    const body = { action: "activate", itemId, mediaAction };
+    if (value !== undefined) body.value = value;
+    const payload = await request("/api/presentation/control", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    presentation = payload.presentation;
+    render();
+  } catch (error) {
+    if (error.status === 401) {
+      note.textContent = "This controller pairing expired. Scan the projector QR again.";
+    } else {
+      note.textContent = error?.message || "Could not control that media.";
+    }
+  } finally {
+    richActionBusy = false;
+    setRichActionsBusy(false);
     renderRichActions();
   }
 }

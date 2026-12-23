@@ -73,7 +73,26 @@ function sanitizeRichActions(raw, slideCount) {
         Number.isFinite(durationNum) && durationNum >= 0
           ? Math.min(86400, Math.round(durationNum * 10) / 10)
           : null;
-      actions.push({ id, kind, label, media, playing: Boolean(entry.playing), duration });
+      const currentTimeNum = Number(entry.currentTime);
+      const currentTime =
+        Number.isFinite(currentTimeNum) && currentTimeNum >= 0
+          ? Math.min(86400, Math.round(currentTimeNum * 10) / 10)
+          : 0;
+      const volumeNum = Number(entry.volume);
+      const volume = Number.isFinite(volumeNum)
+        ? Math.min(1, Math.max(0, Math.round(volumeNum * 100) / 100))
+        : 1;
+      actions.push({
+        id,
+        kind,
+        label,
+        media,
+        playing: Boolean(entry.playing),
+        duration,
+        currentTime,
+        muted: Boolean(entry.muted),
+        volume,
+      });
     } else {
       const triggerIndex = Math.floor(Number(entry.triggerIndex));
       if (!Number.isInteger(triggerIndex) || triggerIndex < 0 || triggerIndex > 200) continue;
@@ -208,13 +227,20 @@ function richBridgeScript() {
       var duration = Number(media.duration);
       var durationValue = Number.isFinite(duration) && duration > 0 ? Math.round(duration * 10) / 10 : null;
       var mediaId = prefix + "media:" + mediaIndex;
+      var currentTime = Number(media.currentTime);
+      var currentTimeValue = Number.isFinite(currentTime) && currentTime > 0 ? Math.round(currentTime * 10) / 10 : 0;
+      var volume = Number(media.volume);
+      var volumeValue = Number.isFinite(volume) ? Math.round(volume * 100) / 100 : 1;
       items.push({
         id: mediaId,
         kind: "media",
         label: mediaLabel,
         media: mediaKind === "audio" ? "audio" : "video",
         playing: !media.paused && !media.ended,
-        duration: durationValue
+        duration: durationValue,
+        currentTime: currentTimeValue,
+        muted: Boolean(media.muted),
+        volume: volumeValue
       });
       refs[mediaId] = { kind: "media", element: media };
       mediaIndex += 1;
@@ -236,7 +262,7 @@ function richBridgeScript() {
     }
     return { items: items, refs: refs };
   }
-  function activate(itemId) {
+  function activate(itemId, mediaAction, value) {
     var active = player();
     if (!active) throw new Error("player_not_ready");
     var collected = collectItems();
@@ -261,7 +287,23 @@ function richBridgeScript() {
     }
     if (ref.kind === "media") {
       var media = ref.element;
-      if (media.paused || media.ended) {
+      var command = String(mediaAction || "toggle");
+      if (command === "seek") {
+        var time = Number(value);
+        if (Number.isFinite(time)) {
+          var duration = Number(media.duration);
+          var upper = Number.isFinite(duration) && duration > 0 ? duration : time;
+          media.currentTime = Math.max(0, Math.min(upper, time));
+        }
+      } else if (command === "mute") {
+        media.muted = Boolean(value);
+      } else if (command === "volume") {
+        var level = Number(value);
+        if (Number.isFinite(level)) {
+          media.volume = Math.max(0, Math.min(1, level));
+          if (media.volume > 0 && media.muted) media.muted = false;
+        }
+      } else if (media.paused || media.ended) {
         var result = media.play();
         if (result && typeof result.catch === "function") result.catch(function () {});
       } else {
@@ -284,7 +326,7 @@ function richBridgeScript() {
         try { media.pause(); } catch (error) {}
       }
     } else if (data.action === "activate") {
-      activate(data.itemId);
+      activate(data.itemId, data.mediaAction, data.value);
     }
     return true;
   }
@@ -305,26 +347,14 @@ function richBridgeScript() {
     };
   }
   function stateKey(current) {
-    return current.slide + ":" + current.step + ":" + current.steps + ":" + current.running + ":" + JSON.stringify(current.actions || []);
-  }
-  function setupMediaControls() {
-    var videos = document.querySelectorAll("video");
-    for (var i = 0; i < videos.length; i += 1) {
-      var video = videos[i];
-      if (video.dataset.roomcheckControls === "1") continue;
-      video.dataset.roomcheckControls = "1";
-      video.controls = true;
-      video.setAttribute("controls", "");
-      video.setAttribute("playsinline", "");
-      video.addEventListener("click", function (event) {
-        event.stopPropagation();
-      });
-      var wrap = video.closest ? video.closest(".pp-media") : null;
-      if (wrap) {
-        var btn = wrap.querySelector(".pp-media-btn");
-        if (btn) btn.style.display = "none";
+    var actions = (current.actions || []).map(function (item) {
+      if (item && item.kind === "media") {
+        var rounded = item.playing ? Math.round((Number(item.currentTime) || 0) * 2) / 2 : item.currentTime;
+        return Object.assign({}, item, { currentTime: rounded });
       }
-    }
+      return item;
+    });
+    return current.slide + ":" + current.step + ":" + current.steps + ":" + current.running + ":" + JSON.stringify(actions);
   }
   function send() {
     var current = state();
@@ -361,7 +391,6 @@ function richBridgeScript() {
       setTimeout(ready, 80);
       return;
     }
-    setupMediaControls();
     try {
       while (pending.length && player()) apply(pending.shift());
     } catch (error) {
@@ -733,7 +762,7 @@ export function startPresentation() {
   return presentation;
 }
 
-export function controlPresentation(action, index, fitMode, scroll, itemId) {
+export function controlPresentation(action, index, fitMode, scroll, itemId, mediaAction, mediaValue) {
   const presentation = state.presentation;
   if (!presentation) throw new HttpError(404, "Presentation not found.", "presentation_missing");
   if (presentation.status !== "live") throw new HttpError(409, "The presentation is not live.", "presentation_not_live");
@@ -766,11 +795,35 @@ export function controlPresentation(action, index, fitMode, scroll, itemId) {
       if (!id) throw new HttpError(400, "Choose a slide action.");
       const available =
         Array.isArray(presentation.richActions) &&
-        presentation.richActions.some((item) => item.id === id);
+        presentation.richActions.find((item) => item.id === id);
       if (!available) {
         throw new HttpError(409, "That slide action is no longer available.", "rich_action_unavailable");
       }
-      queueRichCommand(presentation, { action: "activate", itemId: id });
+      const command = { action: "activate", itemId: id };
+      if (mediaAction !== undefined && mediaAction !== null && mediaAction !== "") {
+        if (available.kind !== "media") {
+          throw new HttpError(400, "That slide action is not a media control.");
+        }
+        const operation = String(mediaAction);
+        if (!["toggle", "seek", "mute", "volume"].includes(operation)) {
+          throw new HttpError(400, "Unknown media control.");
+        }
+        command.mediaAction = operation;
+        if (operation === "seek") {
+          const seconds = Number(mediaValue);
+          if (!Number.isFinite(seconds) || seconds < 0) throw new HttpError(400, "Choose a valid seek time.");
+          command.value = Math.min(86400, Math.round(seconds * 10) / 10);
+        } else if (operation === "volume") {
+          const level = Number(mediaValue);
+          if (!Number.isFinite(level) || level < 0 || level > 1) {
+            throw new HttpError(400, "Choose a volume between 0 and 1.");
+          }
+          command.value = Math.round(level * 100) / 100;
+        } else if (operation === "mute") {
+          command.value = Boolean(mediaValue);
+        }
+      }
+      queueRichCommand(presentation, command);
     } else if (action === "next" || action === "prev") {
       queueRichCommand(presentation, { action });
     } else if (action === "goto") {

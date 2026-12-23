@@ -628,6 +628,8 @@ app.post("/api/presentation/control", requireController, (req, res, next) => {
       req.body?.fitMode,
       req.body?.scroll,
       req.body?.itemId,
+      req.body?.mediaAction,
+      req.body?.value,
     );
     const slideToken = String(req.headers["x-controller-token"] || req.query?.token || "");
     res.json({
