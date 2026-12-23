@@ -36,6 +36,7 @@
     "cloudflared": "^0.7.3",
     "express": "^5.3.0",
     "pdfjs-dist": "^6.5.438",
+    "pptx2html": "https://github.com/g21589/PPTX2HTML/archive/c8a96ebef4516e9d483c0bc54c61a3245c15aeb4.tar.gz",
     "qrcode": "^1.5.4",
     "ws": "^8.23.0"
   },

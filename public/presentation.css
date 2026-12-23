@@ -1193,3 +1193,58 @@ a.landing-option:hover .landing-option-copy span {
     margin-top: clamp(20px, 4vh, 36px);
   }
 }
+
+.present-rich {
+  display: block;
+  width: 100%;
+  height: calc(100dvh - 76px);
+  border: 0;
+  background: #000;
+}
+
+.present-rich[hidden] {
+  display: none !important;
+}
+
+.slide-row--rich {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+
+.slide-rich-badge {
+  padding: 5px 8px;
+  border: var(--rule-bar) solid var(--color-ink);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.controller-rich-note {
+  margin: 0;
+  padding: 14px 16px;
+  border: var(--rule-bar) solid var(--color-ink);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.controller-slide.is-rich {
+  min-height: 120px;
+  justify-content: center;
+}
+
+.controller-slide-button--rich {
+  display: grid;
+  place-items: center;
+  min-width: 52px;
+  min-height: 52px;
+  border: var(--rule-bar) solid var(--color-ink);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  font-weight: 600;
+}

@@ -37,9 +37,12 @@ export function registerRoutes(app, deps) {
     qrAllowed,
     logoPath,
     presentationSlidePath,
+    richHtmlPath,
     createPresentation,
     addPresentationSlide,
     convertOfficePresentation,
+    importRichPresentation,
+    syncRichPresentation,
     deletePresentationSlide,
     startPresentation,
     controlPresentation,
@@ -242,6 +245,42 @@ app.get("/api/controller/state", requireController, (req, res) => {
   });
 });
 
+app.get("/api/presentation/rich/:id", requireController, (req, res) => {
+  const presentation = state.presentation;
+  if (!presentation || presentation.id !== req.params.id || presentation.kind !== "rich") {
+    return res.status(404).end();
+  }
+  const file = richHtmlPath(presentation.id);
+  if (!fs.existsSync(file)) return res.status(404).end();
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.removeHeader("X-Frame-Options");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+  );
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.sendFile(file);
+});
+
+app.post("/api/presentation/rich/sync", requireController, (req, res, next) => {
+  try {
+    const presentation = syncRichPresentation(
+      req.body?.index,
+      req.body?.step,
+      req.body?.steps,
+    );
+    const slideToken = String(req.headers["x-controller-token"] || req.query?.token || "");
+    res.json({
+      rev: getStateRev(),
+      presentation: publicPresentation(presentation, { slideToken }),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/presentation/slide/:id", requireController, (req, res) => {
   const presentation = state.presentation;
   if (!presentation) return res.status(404).end();
@@ -336,6 +375,29 @@ app.post("/api/host/presentation/create", requireHost, (req, res, next) => {
     next(error);
   }
 });
+
+app.post(
+  "/api/host/presentation/import-rich",
+  requireHost,
+  express.raw({ type: () => true, limit: "100mb" }),
+  (req, res, next) => {
+    try {
+      let name = "";
+      try {
+        name = decodeURIComponent(String(req.headers["x-file-name"] || ""));
+      } catch {
+        name = String(req.headers["x-file-name"] || "");
+      }
+      const presentation = importRichPresentation(req.body, name);
+      res.status(201).json({
+        presentation: publicPresentation(presentation),
+        token: presentation.controllerToken,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 app.post(
   "/api/host/presentation/import-office",

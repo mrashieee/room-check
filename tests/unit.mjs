@@ -703,6 +703,88 @@ try {
     assert.equal(response.status, 400);
   });
 
+  await test("rich presentation import serves the player and syncs state", async () => {
+    let response = await hostFetch(base, cookie, "/api/host/presentation/close", {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(response.status, 200);
+    response = await hostFetch(base, cookie, "/api/host/presentation/reopen", {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(response.status, 200);
+
+    const buf = fs.readFileSync(path.join(root, "tests", "fixtures", "rich-deck.pptx"));
+    response = await hostFetch(base, cookie, "/api/host/presentation/import-rich", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-File-Name": encodeURIComponent("rich-deck.pptx"),
+      },
+      body: buf,
+    });
+    if (response.status !== 201) assert.fail(`rich import failed: ${response.status} ${await response.text()}`);
+    const payload = await response.json();
+    assert.equal(payload.presentation.kind, "rich");
+    assert.equal(payload.presentation.slideCount, 4);
+    assert.equal(payload.presentation.slides.length, 0);
+    const token = payload.token;
+    const presentationId = payload.presentation.id;
+
+    response = await fetch(`${base}/api/presentation/rich/${presentationId}`);
+    assert.equal(response.status, 401);
+    response = await fetch(`${base}/api/presentation/rich/${presentationId}?token=${encodeURIComponent(token)}`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") || "", /text\/html/);
+    assert.match(response.headers.get("content-security-policy") || "", /default-src 'none'/);
+    assert.match(response.headers.get("content-security-policy") || "", /frame-ancestors 'self'/);
+    assert.equal(response.headers.get("x-frame-options"), "SAMEORIGIN");
+    const html = await response.text();
+    assert.match(html, /pptxPlayer/);
+    assert.match(html, /roomcheck-rich/);
+
+    response = await hostFetch(base, cookie, "/api/host/presentation/start", {
+      method: "POST",
+      body: "{}",
+    });
+    assert.equal(response.status, 200);
+    response = await hostFetch(base, cookie, "/api/presentation/control", {
+      method: "POST",
+      body: JSON.stringify({ action: "next" }),
+    });
+    assert.equal(response.status, 200);
+    let state = await response.json();
+    assert.equal(state.presentation.richCommand.action, "next");
+    response = await hostFetch(base, cookie, "/api/presentation/control", {
+      method: "POST",
+      body: JSON.stringify({ action: "prev" }),
+    });
+    assert.equal(response.status, 200);
+    state = await response.json();
+    assert.deepEqual(
+      state.presentation.richCommands.map((command) => command.action),
+      ["goto", "next", "prev"],
+    );
+
+    response = await hostFetch(base, cookie, "/api/presentation/rich/sync", {
+      method: "POST",
+      body: JSON.stringify({ index: 1, step: 2, steps: 3 }),
+    });
+    assert.equal(response.status, 200);
+    state = await response.json();
+    assert.equal(state.presentation.currentIndex, 1);
+    assert.equal(state.presentation.rich.step, 2);
+    assert.equal(state.presentation.rich.steps, 3);
+
+    response = await hostFetch(base, cookie, "/api/host/presentation/slides", {
+      method: "POST",
+      headers: { "Content-Type": "image/png", "X-Slide-Name": "blocked" },
+      body: fs.readFileSync(path.join(root, "tests", "fixtures", "slide-1.png")),
+    });
+    assert.equal(response.status, 409);
+  });
+
   await test("logout requires host auth", async () => {
     const response = await fetch(base + "/api/host/logout", {
       method: "POST",

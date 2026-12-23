@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { convert } from "pptx2html";
 import {
   LIBREOFFICE_TIMEOUT_MS,
   LIMITS,
@@ -18,6 +19,7 @@ import {
   PRESENTATION_OFFICE_EXTENSIONS,
   PRESENTATION_OFFICE_MAX_BYTES,
   PRESENTATION_RETENTION_DAYS,
+  PRESENTATION_RICH_MAX_HTML_BYTES,
   PRESENTATION_SLIDE_MAX_BYTES,
 } from "./config.mjs";
 import { cleanString, presentationSlidePath } from "./domain.mjs";
@@ -27,8 +29,195 @@ import { broadcastState } from "./events.mjs";
 import { clearInteractionTimers } from "./interactions.mjs";
 import { state } from "./runtime.mjs";
 
+const RICH_PRESENTATION_EXTENSIONS = new Set([".pptx", ".pptm", ".ppsx", ".potx"]);
+
 export function presentationDirFor(presentationId) {
   return path.join(PRESENTATION_DIR, presentationId);
+}
+
+export function richHtmlPath(presentationId) {
+  return path.join(presentationDirFor(presentationId), "rich.html");
+}
+
+function queueRichCommand(presentation, command) {
+  const tick = (Number(presentation.richTick) || 0) + 1;
+  presentation.richTick = tick;
+  const entry = { tick, ...command };
+  const list = Array.isArray(presentation.richCommands) ? presentation.richCommands.slice(-99) : [];
+  list.push(entry);
+  presentation.richCommands = list;
+  presentation.richCommand = entry;
+  return entry;
+}
+
+function resetRichState(presentation, { keepTick = false } = {}) {
+  if (!keepTick) presentation.richTick = 0;
+  presentation.richStep = 0;
+  presentation.richSteps = null;
+  presentation.richCommand = null;
+  presentation.richCommands = [];
+}
+
+function richBridgeScript() {
+  return `<script>
+(function () {
+  var pending = [];
+  function player() {
+    return window.pptxPlayer || null;
+  }
+  function apply(data) {
+    var active = player();
+    if (!active) return false;
+    if (data.action === "next") active.next();
+    else if (data.action === "prev") active.prev();
+    else if (data.action === "goto") active.goto(Number(data.index) || 0, { instant: Boolean(data.instant) });
+    else if (data.action === "pause") {
+      for (var media of document.querySelectorAll("video,audio")) {
+        try { media.pause(); } catch (error) {}
+      }
+    }
+    return true;
+  }
+  function state() {
+    var player = window.pptxPlayer;
+    if (!player) return null;
+    var current = player.state();
+    var order = typeof player.order === "function" ? player.order() : [];
+    var visible = order.indexOf(current.slide);
+    return {
+      slide: current.slide,
+      visibleIndex: visible >= 0 ? visible : 0,
+      step: current.step,
+      steps: current.steps,
+      running: current.running
+    };
+  }
+  function send() {
+    var current = state();
+    if (!current) return;
+    window.parent.postMessage(Object.assign({ type: "roomcheck-rich-state" }, current), "*");
+  }
+  window.addEventListener("message", function (event) {
+    if (event.source !== window.parent) return;
+    var data = event.data;
+    if (!data || data.type !== "roomcheck-rich") return;
+    if (!player()) {
+      pending.push(data);
+      if (pending.length > 20) pending = pending.slice(-20);
+      return;
+    }
+    try {
+      apply(data);
+      setTimeout(send, 30);
+    } catch (error) {
+      window.parent.postMessage({ type: "roomcheck-rich-error", message: String(error && error.message || error) }, "*");
+    }
+  });
+  var last = "";
+  setInterval(function () {
+    var current = state();
+    if (!current) return;
+    var key = current.slide + ":" + current.step + ":" + current.steps + ":" + current.running;
+    if (key === last) return;
+    last = key;
+    send();
+  }, 120);
+  function ready() {
+    if (!player()) {
+      setTimeout(ready, 80);
+      return;
+    }
+    try {
+      while (pending.length && player()) apply(pending.shift());
+    } catch (error) {
+      window.parent.postMessage({ type: "roomcheck-rich-error", message: String(error && error.message || error) }, "*");
+    }
+    var current = state();
+    if (current) {
+      last = current.slide + ":" + current.step + ":" + current.steps + ":" + current.running;
+      send();
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready, { once: true });
+  else ready();
+})();
+</script>`;
+}
+
+function injectRichBridge(html) {
+  const bridge = richBridgeScript();
+  if (html.includes("</body>")) return html.replace("</body>", `${bridge}</body>`);
+  return html + bridge;
+}
+
+export function importRichPresentation(buffer, name) {
+  const presentation = state.presentation;
+  if (!presentation) throw new HttpError(409, "Create a presentation first.");
+  if (presentation.status === "live") {
+    throw new HttpError(409, "End the presentation before changing the deck.");
+  }
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+    throw new HttpError(400, "Choose a PowerPoint presentation.");
+  }
+  if (buffer.length > PRESENTATION_OFFICE_MAX_BYTES) {
+    throw new HttpError(413, "Keep each presentation under 100 MB.");
+  }
+  const extension = path.extname(path.basename(String(name || "presentation"))).toLowerCase();
+  if (!RICH_PRESENTATION_EXTENSIONS.has(extension)) {
+    throw new HttpError(415, "Rich import supports .pptx, .pptm, .ppsx and .potx files.");
+  }
+  if (buffer[0] !== 0x50 || buffer[1] !== 0x4b) {
+    throw new HttpError(400, "That presentation file is not valid.");
+  }
+  let converted;
+  try {
+    converted = convert(buffer, {
+      title: cleanString(String(name || "").replace(/\.[^.]+$/, ""), LIMITS.title) || "Presentation",
+      lang: "en",
+    });
+  } catch (error) {
+    throw new HttpError(422, "That PowerPoint could not be converted to rich slides. The static import may still work.");
+  }
+  const slideCount = Number(converted?.presentation?.slides?.length) || 0;
+  if (slideCount === 0) throw new HttpError(422, "That PowerPoint has no slides to import.");
+  if (slideCount > PRESENTATION_MAX_SLIDES) {
+    throw new HttpError(400, `Keep the presentation to ${PRESENTATION_MAX_SLIDES} slides or fewer.`);
+  }
+  const html = injectRichBridge(String(converted.html || ""));
+  const htmlBytes = Buffer.byteLength(html, "utf8");
+  if (htmlBytes > PRESENTATION_RICH_MAX_HTML_BYTES) {
+    throw new HttpError(413, "That rich deck is too large. Try the static PowerPoint import.");
+  }
+  if (presentation.status === "closed") {
+    presentation.status = "ready";
+    presentation.closedAt = null;
+  }
+  removePresentationFiles(presentation.id);
+  const dir = presentationDirFor(presentation.id);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try {
+    fs.chmodSync(dir, 0o700);
+  } catch {
+    // A mounted volume may manage permissions.
+  }
+  const file = richHtmlPath(presentation.id);
+  fs.writeFileSync(file, html, { mode: 0o600 });
+  try {
+    fs.chmodSync(file, 0o600);
+  } catch {
+    // Some filesystems do not support chmod.
+  }
+  presentation.kind = "rich";
+  presentation.rich = { slideCount };
+  resetRichState(presentation);
+  presentation.slides = [];
+  presentation.currentIndex = 0;
+  presentation.scroll = 0;
+  presentation.fitMode = "width";
+  presentation.activeView = "slides";
+  scheduleSave();
+  broadcastState();
+  return presentation;
 }
 
 export function removePresentationFiles(presentationId) {
@@ -49,10 +238,17 @@ export function createPresentation(title) {
     id: crypto.randomUUID(),
     title: cleanString(title, LIMITS.title) || "Presentation",
     status: "ready",
+    kind: "images",
     activeView: "slides",
     fitMode: "width",
     scroll: 0,
     slides: [],
+    rich: null,
+    richTick: 0,
+    richStep: 0,
+    richSteps: null,
+    richCommand: null,
+    richCommands: [],
     currentIndex: 0,
     controllerToken: crypto.randomBytes(24).toString("base64url"),
     createdAt: Date.now(),
@@ -191,6 +387,9 @@ export function addPresentationSlide(buffer, mime, name) {
   if (presentation.status === "live") {
     throw new HttpError(409, "End the presentation before changing the deck.");
   }
+  if (presentation.kind === "rich") {
+    throw new HttpError(409, "Discard the rich presentation before adding image slides.");
+  }
   if (presentation.status === "closed") {
     presentation.status = "ready";
     presentation.closedAt = null;
@@ -232,6 +431,9 @@ export function deletePresentationSlide(slideId) {
   if (!presentation) throw new HttpError(404, "Presentation not found.", "presentation_missing");
   if (presentation.status === "live") {
     throw new HttpError(409, "End the presentation before changing the deck.");
+  }
+  if (presentation.kind === "rich") {
+    throw new HttpError(409, "Discard the rich presentation before changing image slides.");
   }
   if (presentation.status === "closed") {
     presentation.status = "ready";
@@ -280,6 +482,12 @@ export function startPresentation() {
   presentation.activeView = "slides";
   presentation.currentIndex = 0;
   presentation.scroll = 0;
+  if (presentation.kind === "rich") {
+    presentation.richStep = 0;
+    presentation.richSteps = null;
+    presentation.richCommands = [];
+    queueRichCommand(presentation, { action: "goto", index: 0, instant: true });
+  }
   presentation.startedAt = Date.now();
   presentation.closedAt = null;
   state.sessionClosedAt = null;
@@ -308,6 +516,28 @@ export function controlPresentation(action, index, fitMode, scroll) {
     state.session = null;
     state.sessionClosedAt = null;
     presentation.activeView = "slides";
+  } else if (presentation.kind === "rich") {
+    if (action === "fit") {
+      if (fitMode !== "width" && fitMode !== "page") {
+        throw new HttpError(400, "Choose fit width or fit page.");
+      }
+      presentation.fitMode = fitMode;
+    } else if (action === "scroll" || action === "rotate") {
+      return presentation;
+    } else if (action === "next" || action === "prev") {
+      queueRichCommand(presentation, { action });
+    } else if (action === "goto") {
+      const next = Number(index);
+      if (!Number.isInteger(next) || next < 0 || next >= presentation.rich.slideCount) {
+        throw new HttpError(400, "That slide does not exist.");
+      }
+      presentation.currentIndex = next;
+      presentation.richStep = 0;
+      presentation.richSteps = null;
+      queueRichCommand(presentation, { action: "goto", index: next, instant: true });
+    } else {
+      throw new HttpError(400, "Unknown presentation action.");
+    }
   } else if (action === "fit") {
     if (fitMode !== "width" && fitMode !== "page") {
       throw new HttpError(400, "Choose fit width or fit page.");
@@ -354,6 +584,40 @@ export function controlPresentation(action, index, fitMode, scroll) {
   return presentation;
 }
 
+export function syncRichPresentation(index, step, steps) {
+  const presentation = state.presentation;
+  if (!presentation || presentation.kind !== "rich") {
+    throw new HttpError(404, "There is no rich presentation to sync.", "rich_missing");
+  }
+  const count = presentation.rich?.slideCount || 0;
+  const nextIndex = Math.floor(Number(index));
+  if (!Number.isInteger(nextIndex) || nextIndex < 0 || nextIndex >= count) {
+    throw new HttpError(400, "That rich slide does not exist.");
+  }
+  const nextStep = Math.max(0, Math.floor(Number(step) || 0));
+  const stepsNumber = Number(steps);
+  const nextSteps = Number.isFinite(stepsNumber) && stepsNumber >= 0 ? Math.floor(stepsNumber) : null;
+  let changed = false;
+  if (presentation.currentIndex !== nextIndex) {
+    presentation.currentIndex = nextIndex;
+    presentation.scroll = 0;
+    changed = true;
+  }
+  if ((Number(presentation.richStep) || 0) !== nextStep) {
+    presentation.richStep = nextStep;
+    changed = true;
+  }
+  if (presentation.richSteps !== nextSteps) {
+    presentation.richSteps = nextSteps;
+    changed = true;
+  }
+  if (changed) {
+    scheduleSave();
+    broadcastState();
+  }
+  return presentation;
+}
+
 export function prunePresentationFiles() {
   if (!fs.existsSync(PRESENTATION_DIR)) return;
   const cutoff = Date.now() - PRESENTATION_RETENTION_DAYS * 24 * 60 * 60 * 1000;
@@ -379,6 +643,9 @@ export function discardPresentationDeck() {
   }
   removePresentationFiles(presentation.id);
   presentation.slides = [];
+  presentation.kind = "images";
+  presentation.rich = null;
+  resetRichState(presentation);
   presentation.currentIndex = 0;
   presentation.scroll = 0;
   presentation.status = "ready";

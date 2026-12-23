@@ -37,6 +37,7 @@ const loginError = document.querySelector("#controller-login-error");
 const livePanel = document.querySelector("#controller-live");
 const slidePanel = document.querySelector("#controller-slide-panel");
 const slideImage = document.querySelector("#controller-slide-image");
+const richNote = document.querySelector("#controller-rich-note");
 const counter = document.querySelector("#controller-counter");
 const fitWidthButton = document.querySelector("#controller-fit-width");
 const fitPageButton = document.querySelector("#controller-fit-page");
@@ -238,9 +239,34 @@ function render() {
 }
 
 function renderSlides() {
-  const noSlides = !presentation.slides.length;
-  slideImage.hidden = noSlides;
+  const isRich = presentation.kind === "rich";
+  const slideCount = isRich ? presentation.rich?.slideCount || 0 : presentation.slides.length;
+  const noSlides = slideCount === 0;
   slidePanel.classList.toggle("is-empty", noSlides);
+  if (richNote) richNote.hidden = !isRich || noSlides;
+  if (isRich && !noSlides) {
+    slideImage.hidden = true;
+    slidePanel.classList.add("is-rich");
+    fitWidthButton.disabled = true;
+    fitPageButton.disabled = true;
+    rotateButton.disabled = true;
+    fitWidthButton.classList.remove("is-active");
+    fitPageButton.classList.remove("is-active");
+    const index = Math.min(
+      Math.max(Number(presentation.currentIndex) || 0, 0),
+      Math.max(0, slideCount - 1),
+    );
+    const step = Number(presentation.rich?.step) || 0;
+    const steps = presentation.rich?.steps;
+    counter.textContent = `${index + 1} / ${slideCount}`;
+    note.textContent = "Rich slide deck is live. Use Previous/Next for animations and media.";
+    prevButton.disabled = (index === 0 && step <= 0) || controlBusy;
+    nextButton.disabled = (index >= slideCount - 1 && steps !== null && step >= steps) || controlBusy;
+    renderSlideList(index);
+    return;
+  }
+  slidePanel.classList.remove("is-rich");
+  slideImage.hidden = noSlides;
   fitWidthButton.disabled = noSlides;
   fitPageButton.disabled = noSlides;
   prevButton.disabled = noSlides || controlBusy;
@@ -333,22 +359,39 @@ function queueScroll() {
 }
 
 function renderSlideList(currentIndex) {
-  const signature = (presentation?.slides || []).map((slide) => slide.id).join("|");
+  const rich = presentation?.kind === "rich";
+  const richCount = rich ? presentation.rich?.slideCount || 0 : 0;
+  const signature = rich
+    ? `rich:${presentation.id}:${richCount}`
+    : (presentation?.slides || []).map((slide) => slide.id).join("|");
   if (slideList.dataset.signature !== signature) {
     slideList.dataset.signature = signature;
     slideList.replaceChildren();
-    for (const [index, slide] of presentation.slides.entries()) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "controller-slide-button";
-      button.dataset.index = String(index);
-      button.setAttribute("aria-label", `Open slide ${index + 1}: ${slide.name}`);
-      const image = document.createElement("img");
-      image.src = slide.src;
-      image.alt = "";
-      button.append(image);
-      button.addEventListener("click", () => control("goto", index));
-      slideList.append(button);
+    if (rich) {
+      for (let index = 0; index < richCount; index += 1) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "controller-slide-button controller-slide-button--rich";
+        button.dataset.index = String(index);
+        button.setAttribute("aria-label", `Open rich slide ${index + 1}`);
+        button.textContent = String(index + 1).padStart(2, "0");
+        button.addEventListener("click", () => control("goto", index));
+        slideList.append(button);
+      }
+    } else {
+      for (const [index, slide] of presentation.slides.entries()) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "controller-slide-button";
+        button.dataset.index = String(index);
+        button.setAttribute("aria-label", `Open slide ${index + 1}: ${slide.name}`);
+        const image = document.createElement("img");
+        image.src = slide.src;
+        image.alt = "";
+        button.append(image);
+        button.addEventListener("click", () => control("goto", index));
+        slideList.append(button);
+      }
     }
   }
   slideList.querySelectorAll(".controller-slide-button").forEach((button) => {

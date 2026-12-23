@@ -33,6 +33,7 @@ const audienceNote = document.querySelector("#present-audience-note");
 const copyAudience = document.querySelector("#present-audience-copy");
 const slideWrap = document.querySelector(".present-slide-wrap");
 const displaySlide = document.querySelector("#present-slide");
+const richFrame = document.querySelector("#present-rich");
 const noSlidesView = document.querySelector("#present-no-slides");
 const displayLabel = document.querySelector("#present-display-label");
 const interactionView = document.querySelector("#present-interaction");
@@ -75,8 +76,11 @@ let displayRefreshBusy = false;
 let lastDisplayRev = 0;
 let serverOffset = 0;
 let controlBusy = false;
+let richLastTick = 0;
+let richLastSyncKey = "";
 const DISPLAY_RESUME_KEY = "roomcheck.present.display";
 const OFFICE_PRESENTATION_RE = /\.(ppt|pptx|pptm|pps|ppsx|pot|potx|odp)$/i;
+const RICH_PRESENTATION_RE = /\.(pptx|pptm|ppsx|potx)$/i;
 
 function rememberDisplay(showing) {
   try {
@@ -174,7 +178,7 @@ async function request(path, options = {}) {
 function applyPresentation(next) {
   presentation = next;
   if (!presentation) {
-    setStatus("Add images or a PDF to build the deck, or start a session without slides.");
+    setStatus("Add images, a PDF, or a PowerPoint/ODP file to build the deck, or start a session without slides.");
     titleInput.value = "Presentation";
     slideList.replaceChildren();
     startButton.disabled = false;
@@ -187,11 +191,14 @@ function applyPresentation(next) {
   fitMode = presentation.fitMode === "page" ? "page" : "width";
   applyFitMode();
   renderSlides();
-  if (!presentation.slides.length) {
+  const slideCount = presentation.kind === "rich" ? presentation.rich?.slideCount || 0 : presentation.slides.length;
+  if (!slideCount) {
     setStatus("No slides yet. Start a session to use Poll, Hands or surveys from the controller.");
+  } else if (presentation.kind === "rich") {
+    setStatus(`${slideCount} rich slide${slideCount === 1 ? "" : "s"} ready. Animations, video and links play from the projector.`);
   }
   startButton.disabled = presentation.status === "live";
-  startButton.textContent = presentation.slides.length === 0 ? "Start session" : "Start presentation";
+  startButton.textContent = slideCount === 0 ? "Start session" : "Start presentation";
   resumeButton.hidden = !(presentation.status === "live" && displayView.hidden);
   stopPresentationButton.hidden = presentation.status !== "live";
   updateHeaderActions();
@@ -217,10 +224,22 @@ function updateHeaderActions() {
 
 function renderSlides() {
   slideList.replaceChildren();
+  if (presentation?.kind === "rich" && presentation.rich?.slideCount) {
+    const row = document.createElement("div");
+    row.className = "slide-row slide-row--rich";
+    const badge = document.createElement("span");
+    badge.className = "slide-rich-badge";
+    badge.textContent = "Rich";
+    const name = document.createElement("span");
+    name.textContent = `${presentation.rich.slideCount} slides · animations, embedded video and links`;
+    row.append(badge, name);
+    slideList.append(row);
+    return;
+  }
   if (!presentation?.slides?.length) {
     const empty = document.createElement("p");
     empty.className = "slide-empty";
-    empty.textContent = "No slides yet. Add images or a PDF above.";
+    empty.textContent = "No slides yet. Add images, a PDF or a presentation above.";
     slideList.append(empty);
     return;
   }
@@ -396,11 +415,46 @@ async function uploadPdf(file) {
   return truncated;
 }
 
+async function importRichPresentation(file) {
+  setStatus(`Building rich slides from ${file.name}…`);
+  const response = await fetch("/api/host/presentation/import-rich", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "X-File-Name": encodeURIComponent(file.name),
+    },
+    body: file,
+  });
+  const contentType = response.headers.get("content-type") || "";
+  let payload = null;
+  if (contentType.includes("application/json")) {
+    payload = await response.json().catch(() => null);
+  }
+  if (!response.ok) {
+    const error = new Error(payload?.error || `Could not build rich slides from ${file.name}.`);
+    error.status = response.status;
+    throw error;
+  }
+  presentation = payload.presentation;
+  controllerToken = payload.token || controllerToken;
+  applyPresentation(presentation);
+}
+
 async function importOfficePresentation(file) {
   if (file.size > 100 * 1024 * 1024) {
     throw new Error(`${file.name} is larger than 100 MB. Split the presentation and try again.`);
   }
-  setStatus(`Converting ${file.name} to slides…`);
+  if (RICH_PRESENTATION_RE.test(file.name || "")) {
+    try {
+      await importRichPresentation(file);
+      return { rich: true, truncated: false };
+    } catch (error) {
+      if (error?.status === 401 || error?.status === 413) throw error;
+      // Fall through to the static LibreOffice import.
+    }
+  }
+  setStatus(`Converting ${file.name} to static slides…`);
   const response = await fetch("/api/host/presentation/import-office", {
     method: "POST",
     credentials: "same-origin",
@@ -420,7 +474,8 @@ async function importOfficePresentation(file) {
   }
   const pdf = await response.blob();
   const baseName = file.name.replace(/\.[^.]+$/, "") || "Presentation";
-  return uploadPdf(new File([pdf], `${baseName}.pdf`, { type: "application/pdf" }));
+  const truncated = await uploadPdf(new File([pdf], `${baseName}.pdf`, { type: "application/pdf" }));
+  return { rich: false, truncated: Boolean(truncated) };
 }
 
 async function handleFiles(files) {
@@ -428,6 +483,7 @@ async function handleFiles(files) {
   uploading = true;
   fileInput.disabled = true;
   let importedOffice = false;
+  let importedRich = false;
   let truncatedDeck = false;
   try {
     await createOrRefreshPresentation();
@@ -436,8 +492,10 @@ async function handleFiles(files) {
       if (file.type === "application/pdf" || /\.pdf$/i.test(file.name || "")) {
         truncatedDeck = (await uploadPdf(file)) || truncatedDeck;
       } else if (OFFICE_PRESENTATION_RE.test(file.name || "")) {
-        truncatedDeck = (await importOfficePresentation(file)) || truncatedDeck;
-        importedOffice = true;
+        const result = await importOfficePresentation(file);
+        truncatedDeck = result.truncated || truncatedDeck;
+        if (result.rich) importedRich = true;
+        else importedOffice = true;
       } else if (looksLikeImage(file)) {
         await uploadImage(file);
       } else {
@@ -446,8 +504,10 @@ async function handleFiles(files) {
         );
       }
     }
-    const readyMessage = `Ready. ${presentation.slides.length} slide${presentation.slides.length === 1 ? "" : "s"} in the deck.`;
+    const count = presentation.kind === "rich" ? presentation.rich?.slideCount || 0 : presentation.slides.length;
+    const readyMessage = `Ready. ${count} slide${count === 1 ? "" : "s"} in the deck.`;
     const notes = [];
+    if (importedRich) notes.push("Rich presentation: animations, embedded video and links play from the projector.");
     if (importedOffice) notes.push("PowerPoint/ODP pages were rendered as static slides; animations and video are not imported yet.");
     if (truncatedDeck) notes.push("The deck limit is 80 slides; extra pages were skipped.");
     setStatus(notes.length ? `${readyMessage} ${notes.join(" ")}` : readyMessage);
@@ -723,6 +783,97 @@ function renderSurvey(activeSurvey) {
   interactionCustom.hidden = true;
 }
 
+function sendRichMessage(payload) {
+  if (!richFrame?.contentWindow) return;
+  richFrame.contentWindow.postMessage({ type: "roomcheck-rich", ...payload }, "*");
+}
+
+function pauseRichMedia() {
+  if (richFrame?.hidden) return;
+  sendRichMessage({ action: "pause" });
+}
+
+function ensureRichFrame() {
+  if (!presentation || presentation.kind !== "rich") return;
+  const id = presentation.id || "";
+  const token = controllerToken || "";
+  if (!id || richFrame.dataset.richId === id && richFrame.dataset.richToken === token) return;
+  richFrame.dataset.richId = id;
+  richFrame.dataset.richToken = token;
+  richFrame.dataset.loaded = "0";
+  richLastSyncKey = "";
+  richLastTick = Math.max(
+    Number(presentation.rich?.tick) || 0,
+    ...(Array.isArray(presentation.richCommands) ? presentation.richCommands : []).map((entry) => Number(entry?.tick) || 0),
+  );
+  richFrame.src = `/api/presentation/rich/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}`;
+}
+
+function handleRichCommand() {
+  const rich = presentation?.rich;
+  if (!rich) return;
+  const commands = Array.isArray(presentation.richCommands)
+    ? presentation.richCommands
+    : presentation.richCommand
+      ? [presentation.richCommand]
+      : [];
+  if (!commands.length || richFrame.dataset.loaded !== "1") return;
+  const pending = commands
+    .filter((command) => Number(command?.tick) > richLastTick)
+    .sort((a, b) => Number(a.tick) - Number(b.tick));
+  for (const command of pending) {
+    richLastTick = Math.max(richLastTick, Number(command.tick) || 0);
+    if (command.action === "next" || command.action === "prev") {
+      sendRichMessage({ action: command.action });
+    } else if (command.action === "goto") {
+      sendRichMessage({
+        action: "goto",
+        index: Number(command.index) || 0,
+        instant: Boolean(command.instant),
+      });
+    }
+  }
+}
+
+async function syncRichState(index, step, steps) {
+  if (!presentation || presentation.kind !== "rich") return;
+  try {
+    const payload = await request("/api/presentation/rich/sync", {
+      method: "POST",
+      body: JSON.stringify({ index, step, steps }),
+    });
+    if (payload?.presentation) {
+      presentation = payload.presentation;
+      renderDisplay();
+    }
+  } catch {
+    // The next frame will report the state again.
+  }
+}
+
+richFrame?.addEventListener("load", () => {
+  if (!richFrame.src.includes("/api/presentation/rich/")) return;
+  richFrame.dataset.loaded = "1";
+  sendRichMessage({ action: "goto", index: presentation?.currentIndex || 0, instant: true });
+  sendRichMessage({ action: "state" });
+  handleRichCommand();
+});
+
+window.addEventListener("message", (event) => {
+  if (!richFrame || event.source !== richFrame.contentWindow) return;
+  const data = event.data;
+  if (!data || data.type !== "roomcheck-rich-state") return;
+  if (!presentation || presentation.kind !== "rich") return;
+  if (richFrame.dataset.loaded !== "1") return;
+  const index = Math.max(0, Math.floor(Number(data.slide) || 0));
+  const step = Math.max(0, Math.floor(Number(data.step) || 0));
+  const steps = Number.isFinite(Number(data.steps)) ? Math.max(0, Math.floor(Number(data.steps))) : 0;
+  const key = `${index}:${step}:${steps}`;
+  if (key === richLastSyncKey) return;
+  richLastSyncKey = key;
+  syncRichState(index, step, steps);
+});
+
 function renderDisplay() {
   if (!presentation) return;
   applyFitMode();
@@ -730,6 +881,8 @@ function renderDisplay() {
   const activeRound = view === "poll" || view === "hands" ? round : null;
   const activeSurvey = view === "survey" ? survey : null;
   if (activeRound) {
+    pauseRichMedia();
+    if (richFrame) richFrame.hidden = true;
     slideWrap.hidden = true;
     noSlidesView.hidden = true;
     interactionView.hidden = false;
@@ -738,6 +891,8 @@ function renderDisplay() {
     return;
   }
   if (activeSurvey) {
+    pauseRichMedia();
+    if (richFrame) richFrame.hidden = true;
     slideWrap.hidden = true;
     noSlidesView.hidden = true;
     interactionView.hidden = false;
@@ -749,6 +904,24 @@ function renderDisplay() {
   interactionView.hidden = true;
   slideWrap.hidden = false;
   setDisplayBarMode("slides");
+  if (presentation.kind === "rich") {
+    displaySlide.hidden = true;
+    noSlidesView.hidden = true;
+    richFrame.hidden = false;
+    ensureRichFrame();
+    const count = Math.max(1, Number(presentation.rich?.slideCount) || 1);
+    const index = Math.min(Math.max(Number(presentation.currentIndex) || 0, 0), count - 1);
+    const step = Number(presentation.rich?.step) || 0;
+    const steps = presentation.rich?.steps;
+    displayLabel.textContent = `${presentation.title || "Presentation"} · ${index + 1} / ${count}`;
+    rotateButton.disabled = true;
+    fitButton.disabled = true;
+    prevButton.disabled = index === 0 && step <= 0;
+    nextButton.disabled = index >= count - 1 && steps !== null && step >= steps;
+    handleRichCommand();
+    return;
+  }
+  if (richFrame) richFrame.hidden = true;
   if (!presentation.slides?.length) {
     displaySlide.hidden = true;
     noSlidesView.hidden = false;
@@ -756,8 +929,10 @@ function renderDisplay() {
     prevButton.disabled = true;
     nextButton.disabled = true;
     rotateButton.disabled = true;
+    fitButton.disabled = false;
     return;
   }
+  fitButton.disabled = false;
   displaySlide.hidden = false;
   noSlidesView.hidden = true;
   const index = Math.min(

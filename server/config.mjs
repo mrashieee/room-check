@@ -140,6 +140,7 @@ export const PRESENTATION_OFFICE_EXTENSIONS = new Set([
   ".odp",
 ]);
 export const LIBREOFFICE_TIMEOUT_MS = 120_000;
+export const PRESENTATION_RICH_MAX_HTML_BYTES = 150 * 1024 * 1024;
 export const PRESENTATION_RETENTION_DAYS = (() => {
   const value = Number(process.env.PRESENTATION_RETENTION_DAYS || 7);
   return Number.isFinite(value) ? Math.max(1, value) : 7;

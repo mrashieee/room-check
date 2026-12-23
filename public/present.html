@@ -106,7 +106,7 @@
                 multiple
                 hidden
               />
-              <p class="present-status" id="present-status">Images: PNG, JPG or WebP. PDF and PowerPoint/ODP pages are converted to slides. PowerPoint animations, video and links are not imported yet. HEIC photos may need exporting as JPG first.</p>
+              <p class="present-status" id="present-status">Images: PNG, JPG or WebP. PDF pages and PowerPoint/ODP files become static slides. .pptx files use the rich player with animations, embedded video and links, falling back to static slides when needed. HEIC photos may need exporting as JPG first.</p>
             </div>
 
             <div class="slide-list" id="slide-list" aria-label="Slides"></div>
@@ -151,6 +151,14 @@
       <section class="present-display" id="present-display" hidden aria-label="Presentation display">
         <div class="present-slide-wrap">
           <img id="present-slide" alt="Current presentation slide" />
+          <iframe
+            id="present-rich"
+            class="present-rich"
+            title="Rich presentation"
+            sandbox="allow-scripts allow-popups"
+            allow="autoplay; fullscreen"
+            hidden
+          ></iframe>
         </div>
         <div class="present-no-slides" id="present-no-slides" hidden>
           <p class="eyebrow">Room Check</p>

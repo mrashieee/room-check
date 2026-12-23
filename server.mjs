@@ -72,8 +72,11 @@ import {
   createPresentation,
   deletePresentationSlide,
   discardPresentationDeck,
+  importRichPresentation,
   prunePresentationFiles,
+  richHtmlPath,
   startPresentation,
+  syncRichPresentation,
 } from "./server/presentation.mjs";
 
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -817,9 +820,12 @@ registerRoutes(app, {
   qrAllowed,
   logoPath,
   presentationSlidePath,
+  richHtmlPath,
   createPresentation,
   addPresentationSlide,
   convertOfficePresentation,
+  importRichPresentation,
+  syncRichPresentation,
   deletePresentationSlide,
   startPresentation,
   controlPresentation,
