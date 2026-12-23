@@ -37,7 +37,6 @@ const loginError = document.querySelector("#controller-login-error");
 const livePanel = document.querySelector("#controller-live");
 const slidePanel = document.querySelector("#controller-slide-panel");
 const slideImage = document.querySelector("#controller-slide-image");
-const richNote = document.querySelector("#controller-rich-note");
 const richActionsPanel = document.querySelector("#controller-rich-actions");
 const richActionsList = document.querySelector("#controller-rich-list");
 const counter = document.querySelector("#controller-counter");
@@ -562,7 +561,6 @@ function renderSlides() {
   const slideCount = isRich ? presentation.rich?.slideCount || 0 : presentation.slides.length;
   const noSlides = slideCount === 0;
   slidePanel.classList.toggle("is-empty", noSlides);
-  if (richNote) richNote.hidden = !isRich || noSlides;
   if (isRich && !noSlides) {
     slideImage.hidden = true;
     slidePanel.classList.add("is-rich");

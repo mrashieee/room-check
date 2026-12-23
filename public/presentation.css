@@ -1222,20 +1222,13 @@ a.landing-option:hover .landing-option-copy span {
   text-transform: uppercase;
 }
 
-.controller-rich-note {
-  margin: 0;
-  padding: 14px 16px;
-  border: var(--rule-bar) solid var(--color-ink);
-  background: var(--color-paper-2);
-  color: var(--color-ink);
-  font-size: 13px;
-  line-height: 1.5;
-  text-align: center;
+.controller-slide.is-rich {
+  min-height: 0;
+  padding: 10px 12px;
 }
 
-.controller-slide.is-rich {
-  min-height: 120px;
-  justify-content: center;
+.controller-slide.is-rich .controller-counter {
+  margin-top: 0;
 }
 
 .controller-slide-button--rich {
