@@ -9,7 +9,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import express from "express";
 import QRCode from "qrcode";
-import { JOIN_URL, IS_PUBLIC, LIMITS, PUBLIC_DIR, THEME_LOGO_TYPES, TIEBREAK_MS } from "./config.mjs";
+import { JOIN_URL, IS_PUBLIC, LIMITS, PRESENTATION_MAX_SLIDES, PUBLIC_DIR, THEME_LOGO_TYPES, TIEBREAK_MS } from "./config.mjs";
 import {
   allOptions,
   buildResults,
@@ -38,8 +38,12 @@ export function registerRoutes(app, deps) {
     qrAllowed,
     logoPath,
     presentationSlidePath,
+    richHtmlPath,
     createPresentation,
     addPresentationSlide,
+    convertOfficePresentation,
+    importRichPresentation,
+    syncRichPresentation,
     deletePresentationSlide,
     startPresentation,
     controlPresentation,
@@ -141,6 +145,7 @@ app.get("/api/config", (req, res) => {
     joinUrl: JOIN_URL,
     publicUrl: IS_PUBLIC,
     title: "Room Check",
+    maxSlides: PRESENTATION_MAX_SLIDES,
     limits: LIMITS,
   });
 });
@@ -290,6 +295,43 @@ app.get("/api/controller/state", requireController, (req, res) => {
   });
 });
 
+app.get("/api/presentation/rich/:id", requireController, (req, res) => {
+  const presentation = state.presentation;
+  if (!presentation || presentation.id !== req.params.id || presentation.kind !== "rich") {
+    return res.status(404).end();
+  }
+  const file = richHtmlPath(presentation.id);
+  if (!fs.existsSync(file)) return res.status(404).end();
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.removeHeader("X-Frame-Options");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+  );
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.sendFile(file);
+});
+
+app.post("/api/presentation/rich/sync", requireController, (req, res, next) => {
+  try {
+    const presentation = syncRichPresentation(
+      req.body?.index,
+      req.body?.step,
+      req.body?.steps,
+      req.body?.actions,
+    );
+    const slideToken = String(req.headers["x-controller-token"] || req.query?.token || "");
+    res.json({
+      rev: getStateRev(),
+      presentation: publicPresentation(presentation, { slideToken }),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/presentation/slide/:id", requireController, (req, res) => {
   const presentation = state.presentation;
   if (!presentation) return res.status(404).end();
@@ -384,6 +426,53 @@ app.post("/api/host/presentation/create", requireHost, (req, res, next) => {
     next(error);
   }
 });
+
+app.post(
+  "/api/host/presentation/import-rich",
+  requireHost,
+  express.raw({ type: () => true, limit: "100mb" }),
+  (req, res, next) => {
+    try {
+      let name = "";
+      try {
+        name = decodeURIComponent(String(req.headers["x-file-name"] || ""));
+      } catch {
+        name = String(req.headers["x-file-name"] || "");
+      }
+      const presentation = importRichPresentation(req.body, name);
+      res.status(201).json({
+        presentation: publicPresentation(presentation),
+        token: presentation.controllerToken,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+app.post(
+  "/api/host/presentation/import-office",
+  requireHost,
+  express.raw({ type: () => true, limit: "100mb" }),
+  async (req, res, next) => {
+    try {
+      let name = "";
+      try {
+        name = decodeURIComponent(String(req.headers["x-file-name"] || ""));
+      } catch {
+        name = String(req.headers["x-file-name"] || "");
+      }
+      const pdf = await convertOfficePresentation(req.body, name);
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Length", String(pdf.length));
+      res.setHeader("X-Roomcheck-Import", "office-pdf");
+      res.send(pdf);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 app.post(
   "/api/host/presentation/slides",
@@ -588,6 +677,9 @@ app.post("/api/presentation/control", requireController, (req, res, next) => {
       req.body?.index,
       req.body?.fitMode,
       req.body?.scroll,
+      req.body?.itemId,
+      req.body?.mediaAction,
+      req.body?.value,
     );
     const slideToken = String(req.headers["x-controller-token"] || req.query?.token || "");
     res.json({

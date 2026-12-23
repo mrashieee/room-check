@@ -69,11 +69,15 @@ import {
 import {
   addPresentationSlide,
   controlPresentation,
+  convertOfficePresentation,
   createPresentation,
   deletePresentationSlide,
   discardPresentationDeck,
+  importRichPresentation,
   prunePresentationFiles,
+  richHtmlPath,
   startPresentation,
+  syncRichPresentation,
 } from "./server/presentation.mjs";
 
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -833,8 +837,12 @@ registerRoutes(app, {
   qrAllowed,
   logoPath,
   presentationSlidePath,
+  richHtmlPath,
   createPresentation,
   addPresentationSlide,
+  convertOfficePresentation,
+  importRichPresentation,
+  syncRichPresentation,
   deletePresentationSlide,
   startPresentation,
   controlPresentation,
@@ -872,7 +880,7 @@ app.use((error, req, res, next) => {
     status = Number(error.status);
   }
   if (status >= 500) console.error(error);
-  const message = status >= 500 ? "Something went wrong." : error.message || "Bad request.";
+  const message = status >= 500 && !error?.expose ? "Something went wrong." : error.message || "Bad request.";
   const body = { error: message };
   if (error instanceof HttpError && error.code) body.code = error.code;
   else if (!(error instanceof HttpError) && typeof error?.code === "string" && error.code) {

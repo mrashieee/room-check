@@ -37,9 +37,9 @@ It is **offline-first**: the presenter laptop owns the slides and the presentati
 
 - **Guided onboarding:** `/how-to` explains the presenter, projector, audience phone and results flow with real screenshots, and is linked from every page.
 - **Local profiles:** audience members can pick a name and avatar on their own device or stay anonymous; the presenter can edit their profile. No accounts, emails or cloud identity.
-- **Projector slides:** upload images or a PDF, show the deck full-screen at `/present`.
+- **Projector slides:** upload images, PDF, or PowerPoint/ODP files, and show the deck full-screen at `/present`. `.pptx` files use a sandboxed PowerPoint player with animations, slide transitions, embedded video/audio and clickable links; `.ppt`, `.odp` and unsupported files fall back to static LibreOffice slides.
 - **No-slide sessions:** start a controller session without a deck for polls, hands and surveys. The controller QR appears before the session starts.
-- **Phone controller:** pair a phone by QR or host password, then change slides, fit the projector, scroll tall slides, run quick polls and raise Live Hands. It also works without slides.
+- **Phone controller:** pair a phone by QR or host password, then change slides, fit the projector, scroll tall slides, run quick polls and raise Live Hands. On PowerPoint decks it also lists the current slide's links, media controls (play/pause, timeline seek, mute and volume) and animation triggers. It also works without slides.
 - **Silent audience screen:** `/join` shows a calm attention screen, then switches to voting, hand raising or survey questions when the host starts them.
 - **Interactions page:** create polls and multi-question surveys, reveal results, run the wheel, customise the theme and manage backups. **End session** becomes **End interaction** while a poll, hands round or survey is open on a live deck.
 - **Works without a controller:** a live presentation can be ended from the host header or from **End presentation** in `/present` setup. `/present` also links to host controls for polls, surveys and hands.
@@ -131,6 +131,7 @@ Once Room Check is running, open [http://localhost:3000/how-to](http://localhost
 - **Node.js 22.9+** — check with `node --version`
 - **npm** — included with Node.js
 - A modern browser for the host and projector
+- Optional: **LibreOffice** for static fallback imports of PowerPoint/ODP decks (`.ppt`, `.ppsx`, `.odp` and unsupported `.pptx` files). `.pptx` playback uses the bundled `pptx2html` package (MIT).
 - Internet access for the initial install and for public tunnels
 - A laptop that can stay awake and connected for the whole event
 
@@ -256,11 +257,11 @@ For a stable URL without Cloudflare, run Room Check behind a reverse proxy with 
 
 1. Open `/present` and sign in with the host password if asked.
 2. Enter a presentation title.
-3. Add images (PNG, JPG, WebP) or a PDF. PDF pages are converted to slides in the browser with the bundled PDF.js.
+3. Add images (PNG, JPG, WebP), a PDF, or a PowerPoint/ODP file. PDF pages are converted to slides in the browser with the bundled PDF.js. `.pptx` files (and `.pptm`, `.ppsx`, `.potx`) are converted to a self-contained PowerPoint player, so animations, transitions, embedded video/audio and slide links play on the projector. PowerPoint decks replace the current deck and show numeric slide placeholders on the controller. If PowerPoint conversion fails, Room Check falls back to static LibreOffice pages (which do not preserve animations or video); `.ppt` and `.odp` always use the static path.
 4. Use the slide list to check the order and rotate slides if needed.
 5. Press **Start presentation**.
 6. Scan the controller QR with your phone, or open `/controller` and sign in with the host password.
-7. Use the controller to move between slides, change **Fit width / Fit page**, scroll tall slides, run quick polls and raise Live Hands.
+7. Use the controller to move between slides, change **Fit width / Fit page**, scroll tall slides, run quick polls and raise Live Hands. On PowerPoint decks, the **On this slide** panel lets the presenter open links from the phone, control embedded audio/video (play/pause, timeline seek, mute and volume) on the projector, and fire interactive animation triggers.
 8. Put the projector in full-screen mode. The presentation display hides its controls and shows the deck.
 9. The audience scans the audience QR from `/share` or opens `/join`. Their phone stays silent and shows the current prompt.
 
@@ -277,7 +278,7 @@ The header exposes two live actions:
 
 ### Slide files
 
-- Up to 80 slides.
+- Up to 80 slides by default; change `PRESENTATION_MAX_SLIDES` in `.env` (1–1000).
 - Up to 25 MB per slide.
 - PNG, JPG and WebP images.
 - PDF pages are rendered at high resolution and stored as slide images.
@@ -844,7 +845,7 @@ Target setup: Chromium desktop for the projector and host console (covered by th
 - Real-device and projector validation (see the rehearsal issue template).
 - Slide transition controls between images/PDF pages: fade, push, wipe and duration, applied by the projector and controller without breaking fit/scroll.
 - Per-slide transition metadata saved with the deck, with safe defaults for older decks.
-- Optional import of transition metadata from structured decks in a later phase. Images and PDFs remain static pages, so true per-object PowerPoint animations would require a separate deck importer or pre-rendered video export.
+- PowerPoint `.pptx` playback with animations, embedded media and links, sandboxed in an opaque-origin iframe while the static LibreOffice path remains the fallback for `.ppt`, `.odp` and unsupported decks.
 - Offline audience share card that can be generated without a running tunnel.
 
 ### Later

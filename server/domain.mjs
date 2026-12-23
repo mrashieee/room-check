@@ -406,29 +406,56 @@ export function publicTieBreak(round, result) {
 export function publicPresentation(presentation, { includeSlides = true, slideToken = "" } = {}) {
   if (!presentation) return null;
   const tokenQuery = slideToken ? `?token=${encodeURIComponent(slideToken)}` : "";
+  const rich = presentation.kind === "rich" ? presentation.rich : null;
+  const slideCount = rich ? rich.slideCount : presentation.slides.length;
+  const richCommands = rich
+    ? (Array.isArray(presentation.richCommands)
+        ? presentation.richCommands
+        : presentation.richCommand
+          ? [presentation.richCommand]
+          : []
+      ).slice(-100).map((command) => ({ ...command }))
+    : [];
   return {
     id: presentation.id,
     title: presentation.title,
     status: presentation.status,
     phase: presentation.status,
+    kind: rich ? "rich" : "images",
     activeView: presentation.activeView || "slides",
     view: presentation.activeView || "slides",
     fitMode: presentation.fitMode === "page" ? "page" : "width",
     scroll: Number.isFinite(Number(presentation.scroll))
       ? Math.min(1, Math.max(0, Number(presentation.scroll)))
       : 0,
-    currentIndex: presentation.currentIndex,
-    slideCount: presentation.slides.length,
+    currentIndex: Math.min(Math.max(Number(presentation.currentIndex) || 0, 0), Math.max(0, slideCount - 1)),
+    slideCount,
     startedAt: presentation.startedAt || null,
     closedAt: presentation.closedAt || null,
     ...(includeSlides
       ? {
-          slides: presentation.slides.map((slide) => ({
-            id: slide.id,
-            name: slide.name,
-            src: `/api/presentation/slide/${slide.id}${tokenQuery}`,
-            rotation: slide.rotation || 0,
-          })),
+          rich: rich
+            ? {
+                slideCount: rich.slideCount,
+                version: typeof rich.version === "string" && rich.version ? rich.version : "1",
+                step: Number(presentation.richStep) || 0,
+                steps: Number.isFinite(Number(presentation.richSteps)) ? Number(presentation.richSteps) : null,
+                tick: Number(presentation.richTick) || 0,
+                actions: Array.isArray(presentation.richActions)
+                  ? presentation.richActions.map((item) => ({ ...item }))
+                  : [],
+              }
+            : null,
+          richCommand: rich && presentation.richCommand ? { ...presentation.richCommand } : null,
+          richCommands,
+          slides: rich
+            ? []
+            : presentation.slides.map((slide) => ({
+                id: slide.id,
+                name: slide.name,
+                src: `/api/presentation/slide/${slide.id}${tokenQuery}`,
+                rotation: slide.rotation || 0,
+              })),
         }
       : {}),
   };
@@ -650,6 +677,59 @@ export function normalizeStoredPresentation(raw) {
   if (!["ready", "live", "closed"].includes(raw.status)) return null;
   if (!Array.isArray(raw.slides)) return null;
 
+  const richFile = path.join(PRESENTATION_DIR, raw.id, "rich.html");
+  if ((raw.kind === "rich" || raw.rich) && fs.existsSync(richFile)) {
+    let richFileStamp = "1";
+    try {
+      richFileStamp = String(Math.round(fs.statSync(richFile).mtimeMs));
+    } catch {
+      // Fall back to a stable version if the file cannot be inspected.
+    }
+    const richVersion =
+      typeof raw.rich?.version === "string" && raw.rich.version
+        ? raw.rich.version
+        : richFileStamp;
+    const slideCount = Math.floor(
+      Math.min(
+        Math.max(Number(raw.rich?.slideCount) || 1, 1),
+        PRESENTATION_MAX_SLIDES,
+      ),
+    );
+    const currentIndex = Math.floor(
+      Math.min(Math.max(Number(raw.currentIndex) || 0, 0), slideCount - 1),
+    );
+    const stepsRaw = Number(raw.richSteps);
+    return {
+      id: raw.id,
+      title: cleanString(raw.title, LIMITS.title) || "Presentation",
+      status: raw.status,
+      kind: "rich",
+      activeView: ["slides", "poll", "hands", "survey"].includes(raw.activeView)
+        ? raw.activeView
+        : "slides",
+      fitMode: raw.fitMode === "page" ? "page" : "width",
+      scroll: Number.isFinite(Number(raw.scroll))
+        ? Math.min(1, Math.max(0, Number(raw.scroll)))
+        : 0,
+      rich: { slideCount, version: richVersion },
+      richTick: Number(raw.richTick) || 0,
+      richStep: Math.max(0, Number(raw.richStep) || 0),
+      richSteps: Number.isFinite(stepsRaw) && stepsRaw >= 0 ? stepsRaw : null,
+      richCommand: null,
+      richCommands: [],
+      richActions: [],
+      slides: [],
+      currentIndex,
+      controllerToken:
+        typeof raw.controllerToken === "string" && raw.controllerToken.length >= 24
+          ? raw.controllerToken
+          : crypto.randomBytes(24).toString("base64url"),
+      createdAt: Number(raw.createdAt) || Date.now(),
+      startedAt: Number(raw.startedAt) || null,
+      closedAt: Number(raw.closedAt) || null,
+    };
+  }
+
   const slides = [];
   for (const slide of raw.slides) {
     if (slides.length >= PRESENTATION_MAX_SLIDES) break;
@@ -686,6 +766,14 @@ export function normalizeStoredPresentation(raw) {
     scroll: Number.isFinite(Number(raw.scroll))
       ? Math.min(1, Math.max(0, Number(raw.scroll)))
       : 0,
+    kind: "images",
+    rich: null,
+    richTick: 0,
+    richStep: 0,
+    richSteps: null,
+    richCommand: null,
+    richCommands: [],
+    richActions: [],
     slides,
     currentIndex,
     controllerToken:

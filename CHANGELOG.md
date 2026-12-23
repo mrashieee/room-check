@@ -4,6 +4,12 @@ All notable changes to Room Check are documented here.
 
 ## Unreleased
 
+### Added
+
+- `PRESENTATION_MAX_SLIDES` environment setting (default 80) for deck size limits
+- PowerPoint `.pptx` presentation import with a sandboxed projector player for animations, slide transitions, embedded video/audio and clickable links, with control/controller sync and a static LibreOffice fallback for `.ppt`, `.odp` and unsupported files
+- PowerPoint deck controller actions: current-slide links, media controls (play/pause, timeline seek, mute and volume) and interactive animation triggers, synced from the projector without adding new dependencies
+
 ## 3.2.0 — 2026-12-07
 
 ### Added

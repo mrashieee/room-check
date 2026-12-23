@@ -37,6 +37,8 @@ const loginError = document.querySelector("#controller-login-error");
 const livePanel = document.querySelector("#controller-live");
 const slidePanel = document.querySelector("#controller-slide-panel");
 const slideImage = document.querySelector("#controller-slide-image");
+const richActionsPanel = document.querySelector("#controller-rich-actions");
+const richActionsList = document.querySelector("#controller-rich-list");
 const counter = document.querySelector("#controller-counter");
 const fitWidthButton = document.querySelector("#controller-fit-width");
 const fitPageButton = document.querySelector("#controller-fit-page");
@@ -58,6 +60,7 @@ let scrollInFlight = false;
 let pendingScroll = null;
 let lastScrollRatio = 0;
 let renderedScrollSlideKey = "";
+let richActionBusy = false;
 let controlBusy = false;
 let refreshBusy = false;
 let serverOffset = 0;
@@ -237,10 +240,352 @@ function render() {
   }
 }
 
+function formatMediaDuration(seconds, mode = "round") {
+  const value = Math.max(0, Number(seconds) || 0);
+  let total = Math.round(value);
+  if (mode === "floor") total = Math.floor(value);
+  else if (mode === "ceil") total = Math.ceil(value);
+  if (!total) return "0:00";
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return mins + ":" + String(secs).padStart(2, "0");
+}
+
+function richActionMeta(item) {
+  if (!item || typeof item !== "object") return "";
+  if (item.kind === "link") {
+    if (item.linkType === "external") {
+      try {
+        const url = new URL(item.url);
+        const host = url.protocol === "http:" || url.protocol === "https:" ? url.host : item.url;
+        return host + " · opens in a new tab";
+      } catch {
+        return "Opens in a new tab";
+      }
+    }
+    if (item.linkType === "slide") return "Jumps to slide " + (Number(item.slide) + 1);
+    const jumpLabels = {
+      nextslide: "Next slide",
+      previousslide: "Previous slide",
+      firstslide: "First slide",
+      lastslide: "Last slide",
+      lastslideviewed: "Last slide viewed",
+      endshow: "End show",
+    };
+    return jumpLabels[item.jump] || "Slide action";
+  }
+  if (item.kind === "media") {
+    const kind = item.media === "audio" ? "Audio" : "Video";
+    const duration = item.duration ? formatMediaDuration(item.duration) : "";
+    let state = item.playing ? "Playing" : "Paused";
+    if (item.muted) state += " · muted";
+    return [kind, duration, state].filter(Boolean).join(" · ");
+  }
+  if (item.kind === "trigger") return "Plays the animation trigger on the projector";
+  return "";
+}
+
+function richActionBadge(item) {
+  if (item.kind === "link") return item.linkType === "external" ? "Open ↗" : "Go";
+  return "Trigger";
+}
+
+function richActionsStructure(actions) {
+  return JSON.stringify(
+    actions.map((item) => {
+      if (!item || typeof item !== "object") return item;
+      if (item.kind !== "media") return item;
+      const copy = { ...item };
+      delete copy.playing;
+      delete copy.currentTime;
+      delete copy.muted;
+      delete copy.volume;
+      delete copy.duration;
+      return copy;
+    }),
+  );
+}
+
+function clearRichActions() {
+  if (!richActionsPanel || !richActionsList) return;
+  richActionsPanel.hidden = true;
+  richActionsList.replaceChildren();
+  richActionsPanel.dataset.signature = "";
+}
+
+function setRichActionsBusy(busy) {
+  if (!richActionsList) return;
+  richActionsList.querySelectorAll("button, input").forEach((control) => {
+    control.disabled = busy;
+  });
+  richActionsList.querySelectorAll("a").forEach((control) => {
+    control.classList.toggle("is-busy", busy);
+  });
+}
+
+function createRichActionControl(item) {
+  const external = item.kind === "link" && item.linkType === "external";
+  let control;
+  if (external) {
+    control = document.createElement("a");
+    if (/^(https?:|mailto:|tel:)/i.test(String(item.url || ""))) control.href = item.url;
+    control.target = "_blank";
+    control.rel = "noopener noreferrer";
+  } else {
+    control = document.createElement("button");
+    control.type = "button";
+    control.addEventListener("click", () => activateRichAction(item.id));
+  }
+  control.className = "controller-rich-action";
+  const main = document.createElement("span");
+  main.className = "controller-rich-action-main";
+  const label = document.createElement("span");
+  label.className = "controller-rich-action-label";
+  label.textContent = item.label || "Slide action";
+  const meta = document.createElement("span");
+  meta.className = "controller-rich-action-meta";
+  meta.textContent = richActionMeta(item);
+  main.append(label, meta);
+  const badge = document.createElement("span");
+  badge.className = "controller-rich-badge";
+  badge.textContent = richActionBadge(item);
+  control.append(main, badge);
+  return control;
+}
+
+function createRichMediaCard(item) {
+  const card = document.createElement("div");
+  card.className = "controller-rich-media";
+  card.dataset.itemId = item.id;
+
+  const top = document.createElement("div");
+  top.className = "controller-rich-media-top";
+  const main = document.createElement("span");
+  main.className = "controller-rich-action-main";
+  const label = document.createElement("span");
+  label.className = "controller-rich-action-label";
+  label.textContent = item.label || (item.media === "audio" ? "Audio" : "Video");
+  const meta = document.createElement("span");
+  meta.className = "controller-rich-action-meta";
+  main.append(label, meta);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "controller-rich-media-button controller-rich-media-toggle";
+  toggle.addEventListener("click", () => sendRichMediaCommand(item.id, "toggle"));
+  top.append(main, toggle);
+
+  const timeline = document.createElement("div");
+  timeline.className = "controller-rich-media-row";
+  const seek = document.createElement("input");
+  seek.type = "range";
+  seek.className = "controller-rich-range controller-rich-media-seek";
+  seek.min = "0";
+  seek.step = "0.1";
+  seek.value = "0";
+  seek.setAttribute("aria-label", "Seek " + (item.label || "media"));
+  seek.addEventListener("input", () => {
+    seek.dataset.dragging = "1";
+    const time = card.querySelector(".controller-rich-time");
+    const duration = Number(seek.max) || 0;
+    if (time) {
+      time.textContent =
+        formatMediaDuration(seek.value, "floor") + " / " + (duration ? formatMediaDuration(duration) : "--:--");
+    }
+  });
+  seek.addEventListener("change", () => {
+    delete seek.dataset.dragging;
+    sendRichMediaCommand(item.id, "seek", Number(seek.value));
+  });
+  const time = document.createElement("span");
+  time.className = "controller-rich-time";
+  timeline.append(seek, time);
+
+  const volumeRow = document.createElement("div");
+  volumeRow.className = "controller-rich-media-row controller-rich-volume-row";
+  const mute = document.createElement("button");
+  mute.type = "button";
+  mute.className = "controller-rich-media-button controller-rich-mute";
+  mute.addEventListener("click", () => {
+    sendRichMediaCommand(item.id, "mute", card.dataset.muted !== "1");
+  });
+  const volume = document.createElement("input");
+  volume.type = "range";
+  volume.className = "controller-rich-range controller-rich-media-volume";
+  volume.min = "0";
+  volume.max = "1";
+  volume.step = "0.05";
+  volume.value = "1";
+  volume.setAttribute("aria-label", "Volume for " + (item.label || "media"));
+  volume.addEventListener("input", () => {
+    volume.dataset.dragging = "1";
+  });
+  volume.addEventListener("change", () => {
+    delete volume.dataset.dragging;
+    sendRichMediaCommand(item.id, "volume", Number(volume.value));
+  });
+  volumeRow.append(mute, volume);
+
+  card.append(top, timeline, volumeRow);
+  return card;
+}
+
+function updateRichMediaCard(card, item) {
+  const durationValue = Number(item.duration);
+  const duration = Number.isFinite(durationValue) && durationValue > 0 ? durationValue : 0;
+  const currentValue = Number(item.currentTime);
+  const currentTime = Number.isFinite(currentValue) && currentValue > 0 ? currentValue : 0;
+  card.dataset.duration = String(duration);
+  card.dataset.muted = item.muted ? "1" : "0";
+  card.classList.toggle("is-playing", Boolean(item.playing));
+
+  const toggle = card.querySelector(".controller-rich-media-toggle");
+  if (toggle) {
+    toggle.textContent = item.playing ? "Pause" : "Play";
+    toggle.setAttribute("aria-label", (item.playing ? "Pause " : "Play ") + (item.label || "media"));
+  }
+  const meta = card.querySelector(".controller-rich-action-meta");
+  if (meta) meta.textContent = richActionMeta(item);
+
+  const seek = card.querySelector(".controller-rich-media-seek");
+  const time = card.querySelector(".controller-rich-time");
+  if (seek) {
+    seek.max = String(duration || Math.max(currentTime, 1));
+    const dragging = seek.dataset.dragging === "1";
+    if (!dragging && document.activeElement !== seek) {
+      seek.value = String(Math.min(currentTime, Number(seek.max) || currentTime));
+    }
+    const position = dragging ? Number(seek.value) : currentTime;
+    if (time) {
+      time.textContent =
+        formatMediaDuration(position, "floor") + " / " + (duration ? formatMediaDuration(duration) : "--:--");
+    }
+  }
+
+  const mute = card.querySelector(".controller-rich-mute");
+  if (mute) {
+    const muted = Boolean(item.muted);
+    mute.textContent = muted ? "Unmute" : "Mute";
+    mute.setAttribute("aria-pressed", muted ? "true" : "false");
+    mute.setAttribute("aria-label", (muted ? "Unmute " : "Mute ") + (item.label || "media"));
+  }
+  const volume = card.querySelector(".controller-rich-media-volume");
+  if (volume) {
+    const dragging = volume.dataset.dragging === "1";
+    if (!dragging && document.activeElement !== volume) {
+      if (item.muted) volume.value = "0";
+      else volume.value = String(typeof item.volume === "number" ? item.volume : 1);
+    }
+  }
+}
+
+function renderRichActions() {
+  if (!richActionsPanel || !richActionsList) return;
+  const rich = presentation?.kind === "rich" ? presentation.rich : null;
+  const actions = rich && Array.isArray(rich.actions) ? rich.actions : [];
+  if (!rich || presentation.status !== "live" || !actions.length) {
+    clearRichActions();
+    return;
+  }
+  const signature = richActionsStructure(actions);
+  richActionsPanel.hidden = false;
+  if (richActionsPanel.dataset.signature !== signature) {
+    richActionsPanel.dataset.signature = signature;
+    richActionsList.replaceChildren();
+    for (const item of actions) {
+      if (!item || !item.id) continue;
+      richActionsList.append(item.kind === "media" ? createRichMediaCard(item) : createRichActionControl(item));
+    }
+  }
+  const mediaItems = new Map();
+  for (const item of actions) {
+    if (item && item.kind === "media") mediaItems.set(item.id, item);
+  }
+  richActionsList.querySelectorAll(".controller-rich-media").forEach((card) => {
+    const item = mediaItems.get(card.dataset.itemId);
+    if (item) updateRichMediaCard(card, item);
+  });
+}
+
+async function activateRichAction(itemId) {
+  if (richActionBusy || !itemId) return;
+  richActionBusy = true;
+  setRichActionsBusy(true);
+  try {
+    const payload = await request("/api/presentation/control", {
+      method: "POST",
+      body: JSON.stringify({ action: "activate", itemId }),
+    });
+    presentation = payload.presentation;
+    render();
+  } catch (error) {
+    if (error.status === 401) {
+      note.textContent = "This controller pairing expired. Scan the projector QR again.";
+    } else {
+      note.textContent = error?.message || "Could not run that slide action.";
+    }
+  } finally {
+    richActionBusy = false;
+    setRichActionsBusy(false);
+    renderRichActions();
+  }
+}
+
+async function sendRichMediaCommand(itemId, mediaAction, value) {
+  if (richActionBusy || !itemId) return;
+  richActionBusy = true;
+  setRichActionsBusy(true);
+  try {
+    const body = { action: "activate", itemId, mediaAction };
+    if (value !== undefined) body.value = value;
+    const payload = await request("/api/presentation/control", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    presentation = payload.presentation;
+    render();
+  } catch (error) {
+    if (error.status === 401) {
+      note.textContent = "This controller pairing expired. Scan the projector QR again.";
+    } else {
+      note.textContent = error?.message || "Could not control that media.";
+    }
+  } finally {
+    richActionBusy = false;
+    setRichActionsBusy(false);
+    renderRichActions();
+  }
+}
+
 function renderSlides() {
-  const noSlides = !presentation.slides.length;
-  slideImage.hidden = noSlides;
+  const isRich = presentation.kind === "rich";
+  const slideCount = isRich ? presentation.rich?.slideCount || 0 : presentation.slides.length;
+  const noSlides = slideCount === 0;
   slidePanel.classList.toggle("is-empty", noSlides);
+  if (isRich && !noSlides) {
+    slideImage.hidden = true;
+    slidePanel.classList.add("is-rich");
+    fitWidthButton.disabled = true;
+    fitPageButton.disabled = true;
+    rotateButton.disabled = true;
+    fitWidthButton.classList.remove("is-active");
+    fitPageButton.classList.remove("is-active");
+    const index = Math.min(
+      Math.max(Number(presentation.currentIndex) || 0, 0),
+      Math.max(0, slideCount - 1),
+    );
+    const step = Number(presentation.rich?.step) || 0;
+    const steps = presentation.rich?.steps;
+    counter.textContent = `${index + 1} / ${slideCount}`;
+    note.textContent = "PowerPoint deck is live. Use Previous/Next for animations; media controls and links are below.";
+    prevButton.disabled = (index === 0 && step <= 0) || controlBusy;
+    nextButton.disabled = (index >= slideCount - 1 && steps !== null && step >= steps) || controlBusy;
+    renderSlideList(index);
+    renderRichActions();
+    return;
+  }
+  clearRichActions();
+  slidePanel.classList.remove("is-rich");
+  slideImage.hidden = noSlides;
   fitWidthButton.disabled = noSlides;
   fitPageButton.disabled = noSlides;
   prevButton.disabled = noSlides || controlBusy;
@@ -250,6 +595,7 @@ function renderSlides() {
     counter.textContent = "No slides";
     note.textContent = "No slides yet. Use Poll or Hands.";
     renderSlideList(0);
+    clearRichActions();
     return;
   }
   const index = Math.min(
@@ -333,22 +679,39 @@ function queueScroll() {
 }
 
 function renderSlideList(currentIndex) {
-  const signature = (presentation?.slides || []).map((slide) => slide.id).join("|");
+  const rich = presentation?.kind === "rich";
+  const richCount = rich ? presentation.rich?.slideCount || 0 : 0;
+  const signature = rich
+    ? `rich:${presentation.id}:${richCount}`
+    : (presentation?.slides || []).map((slide) => slide.id).join("|");
   if (slideList.dataset.signature !== signature) {
     slideList.dataset.signature = signature;
     slideList.replaceChildren();
-    for (const [index, slide] of presentation.slides.entries()) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "controller-slide-button";
-      button.dataset.index = String(index);
-      button.setAttribute("aria-label", `Open slide ${index + 1}: ${slide.name}`);
-      const image = document.createElement("img");
-      image.src = slide.src;
-      image.alt = "";
-      button.append(image);
-      button.addEventListener("click", () => control("goto", index));
-      slideList.append(button);
+    if (rich) {
+      for (let index = 0; index < richCount; index += 1) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "controller-slide-button controller-slide-button--rich";
+        button.dataset.index = String(index);
+        button.setAttribute("aria-label", `Open slide ${index + 1}`);
+        button.textContent = String(index + 1).padStart(2, "0");
+        button.addEventListener("click", () => control("goto", index));
+        slideList.append(button);
+      }
+    } else {
+      for (const [index, slide] of presentation.slides.entries()) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "controller-slide-button";
+        button.dataset.index = String(index);
+        button.setAttribute("aria-label", `Open slide ${index + 1}: ${slide.name}`);
+        const image = document.createElement("img");
+        image.src = slide.src;
+        image.alt = "";
+        button.append(image);
+        button.addEventListener("click", () => control("goto", index));
+        slideList.append(button);
+      }
     }
   }
   slideList.querySelectorAll(".controller-slide-button").forEach((button) => {
