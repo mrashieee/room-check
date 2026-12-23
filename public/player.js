@@ -18,6 +18,7 @@ import {
 } from "./common.js";
 import { applyTheme, loadTheme } from "./theme.js";
 import { contrastRatio } from "./theme-config.js";
+import { createProfileDialog } from "./profile-ui.js";
 
 const playerId = getPlayerId();
 const screens = {
@@ -91,6 +92,18 @@ const handsToggleLabel = $("#hands-toggle-label");
 const handsToggleHint = $("#hands-toggle-hint");
 const handsFinal = $("#hands-final");
 const handsFootnote = $("#hands-footnote");
+const profileButton = $("#profile-button");
+const profileChipAvatar = $("#profile-chip-avatar");
+const profileChipName = $("#profile-chip-name");
+const profileDialogElement = $("#profile-dialog");
+const profileForm = $("#profile-form");
+const profileNameInput = $("#profile-name-input");
+const profileAvatarGrid = $("#profile-avatar-grid");
+const profileColorGrid = $("#profile-color-grid");
+const profileError = $("#profile-error");
+const profileClose = $("#profile-close");
+const profileSkip = $("#profile-skip");
+const profileSave = $("#profile-save");
 
 let currentScreen = "connecting";
 let currentState = null;
@@ -119,6 +132,15 @@ let offlineTimer = null;
 let pollTimer = null;
 let pollBusy = false;
 let connection = null;
+let myProfile = null;
+let profileDialog = null;
+let profilePrompted = (() => {
+  try {
+    return localStorage.getItem("roomcheck.profilePrompted.v1") === "1";
+  } catch {
+    return false;
+  }
+})();
 
 const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
 
@@ -152,6 +174,25 @@ function optionById(optionId) {
 
 function myVoteOption() {
   return mySelectedCustomOption || optionById(myVote);
+}
+
+function markProfilePrompted() {
+  profilePrompted = true;
+  try {
+    localStorage.setItem("roomcheck.profilePrompted.v1", "1");
+  } catch {
+    // Storage may be unavailable in private mode.
+  }
+}
+
+function renderProfileChip() {
+  if (!profileButton) return;
+  profileChipAvatar.textContent = myProfile?.avatar || "👤";
+  profileChipName.textContent = myProfile?.name || "Profile";
+  profileButton.setAttribute(
+    "aria-label",
+    myProfile ? `Edit profile for ${myProfile.name}` : "Set up your profile",
+  );
 }
 
 function sessionProgressText(session) {
@@ -880,6 +921,8 @@ function handleState(state, you, rev = 0, { force = false } = {}) {
   const previousRoundId = currentRoundId;
   const previousSurveyId = currentSurveyId;
   currentState = state;
+  if (you !== undefined) myProfile = you?.profile || null;
+  renderProfileChip();
   currentRoundId = state.round?.id || null;
   currentSurveyId = state.survey?.id || null;
 
@@ -969,6 +1012,19 @@ function handleState(state, you, rev = 0, { force = false } = {}) {
   }
 
   renderScreen();
+
+  if (
+    you !== undefined &&
+    !myProfile &&
+    !profilePrompted &&
+    !profileDialog?.isOpen() &&
+    !state.round &&
+    !state.survey &&
+    state.presentation?.status !== "live"
+  ) {
+    markProfilePrompted();
+    profileDialog?.open(null);
+  }
 }
 
 function updateClock() {
@@ -1276,6 +1332,35 @@ function stopPolling() {
   pollTimer = null;
 }
 
+profileDialog = createProfileDialog({
+  dialog: profileDialogElement,
+  form: profileForm,
+  nameInput: profileNameInput,
+  avatarGrid: profileAvatarGrid,
+  colorGrid: profileColorGrid,
+  error: profileError,
+  closeButton: profileClose,
+  skipButton: profileSkip,
+  saveButton: profileSave,
+  onSave: async (profile) => {
+    const result = await api("/api/profile", {
+      method: "POST",
+      body: { playerId, ...profile },
+    });
+    myProfile = result.profile || profile;
+    markProfilePrompted();
+    renderProfileChip();
+    if (result.state) handleState(result.state, result.you, result.rev, { force: true });
+  },
+  onSkip: markProfilePrompted,
+  onClose: markProfilePrompted,
+});
+
+profileButton?.addEventListener("click", () => {
+  profileDialog?.open(myProfile);
+});
+
+renderProfileChip();
 loadTheme();
 
 connection = new LiveConnection({

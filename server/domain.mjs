@@ -509,7 +509,8 @@ export function publicSurvey(survey, { includeCounts = false } = {}) {
   };
 }
 
-export function personalState(round, playerId, survey = null) {
+export function personalState(round, playerId, survey = null, profiles = {}) {
+  const profile = playerId && profiles && typeof profiles === "object" ? profiles[playerId] || null : null;
   if (survey) {
     const response = playerId && Object.prototype.hasOwnProperty.call(survey.responses, playerId)
       ? survey.responses[playerId]
@@ -537,14 +538,16 @@ export function personalState(round, playerId, survey = null) {
       customOptions,
       createdCustomOptions,
       updatedAt: response?.updatedAt || null,
+      profile,
     };
   }
-  if (!round) return null;
+  if (!round) return profile ? { profile } : null;
   if (round.mode === "hands") {
     return {
       roundId: round.id,
       optionId: null,
       raised: Boolean(playerId && Object.prototype.hasOwnProperty.call(round.hands, playerId)),
+      profile,
     };
   }
   const hasVote =
@@ -565,6 +568,7 @@ export function personalState(round, playerId, survey = null) {
     selectedCustomOption: selectedCustom
       ? { id: selectedCustom.id, label: selectedCustom.label }
       : null,
+    profile,
   };
 }
 

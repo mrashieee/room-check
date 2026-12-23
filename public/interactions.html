@@ -155,6 +155,10 @@
           <button class="icon-button" id="customise-button" type="button" aria-label="Customise theme" title="Customise theme">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17h1.2a1.8 1.8 0 0 0 1.2-3.15 1.8 1.8 0 0 1 1.2-3.15h1.2a3.7 3.7 0 0 0 3.7-3.7c0-3.85-3.75-7-8.5-7Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path><circle cx="8.2" cy="9.2" r="1" fill="currentColor"></circle><circle cx="12" cy="7.2" r="1" fill="currentColor"></circle><circle cx="15.8" cy="9.2" r="1" fill="currentColor"></circle><circle cx="8.4" cy="13.1" r="1" fill="currentColor"></circle></svg>
           </button>
+          <button class="profile-chip" id="host-profile-button" type="button" aria-haspopup="dialog" aria-label="Edit presenter profile">
+            <span class="profile-chip-avatar" id="host-profile-chip-avatar" aria-hidden="true">🎤</span>
+            <span class="profile-chip-name" id="host-profile-chip-name">Presenter</span>
+          </button>
           <button class="text-button" id="end-session-button" type="button">End session</button>
           <button class="text-button" id="lock-button" type="button">Lock</button>
           <button class="text-button" id="host-end-presentation" type="button" hidden>End presentation</button>
@@ -701,6 +705,34 @@
         </div>
       </div>
     </div>
+
+    <dialog class="profile-dialog" id="host-profile-dialog" aria-labelledby="host-profile-dialog-title">
+      <form id="host-profile-form" novalidate>
+        <div class="profile-dialog-head">
+          <div>
+            <p class="eyebrow">Presenter profile</p>
+            <h2 id="host-profile-dialog-title">How you appear.</h2>
+          </div>
+          <button class="icon-button" id="host-profile-close" type="button" aria-label="Close presenter profile">✕</button>
+        </div>
+        <p class="microcopy">This name and avatar appear on your host console and future leaderboards. It stays on this laptop.</p>
+        <label class="field-label" for="host-profile-name-input">Display name</label>
+        <input class="text-input" id="host-profile-name-input" type="text" maxlength="24" autocomplete="name" placeholder="Presenter" />
+        <fieldset class="profile-fieldset">
+          <legend class="field-label">Avatar</legend>
+          <div class="profile-avatar-grid" id="host-profile-avatar-grid"></div>
+        </fieldset>
+        <fieldset class="profile-fieldset">
+          <legend class="field-label">Colour</legend>
+          <div class="profile-color-grid" id="host-profile-color-grid"></div>
+        </fieldset>
+        <p class="form-error" id="host-profile-error" role="alert" hidden></p>
+        <div class="profile-dialog-actions">
+          <button class="text-button" id="host-profile-skip" type="button" hidden>Continue as guest</button>
+          <button class="button button--primary" id="host-profile-save" type="submit">Save profile</button>
+        </div>
+      </form>
+    </dialog>
 
     <canvas class="confetti-canvas" id="confetti-canvas" aria-hidden="true"></canvas>
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

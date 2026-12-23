@@ -43,6 +43,10 @@
         <span class="brand-word">Room Check</span>
       </span>
       <div class="site-header-actions">
+        <button class="profile-chip" id="profile-button" type="button" aria-haspopup="dialog" aria-label="Edit your profile">
+          <span class="profile-chip-avatar" id="profile-chip-avatar" aria-hidden="true">👤</span>
+          <span class="profile-chip-name" id="profile-chip-name">Profile</span>
+        </button>
         <a class="text-button" href="/how-to">How to use</a>
         <div class="connection-pill" id="connection-pill" data-status="connecting" role="status" aria-live="polite">
           <span class="connection-dot" aria-hidden="true"></span>
@@ -278,6 +282,34 @@
         <button class="button button--secondary" id="retry-button" type="button">Try now</button>
       </section>
     </main>
+
+    <dialog class="profile-dialog" id="profile-dialog" aria-labelledby="profile-dialog-title">
+      <form id="profile-form" novalidate>
+        <div class="profile-dialog-head">
+          <div>
+            <p class="eyebrow">Your profile</p>
+            <h2 id="profile-dialog-title">Join as yourself.</h2>
+          </div>
+          <button class="icon-button" id="profile-close" type="button" aria-label="Close profile editor">✕</button>
+        </div>
+        <p class="microcopy">Pick a name and avatar. It stays on this device and helps the host know who answered.</p>
+        <label class="field-label" for="profile-name-input">Display name</label>
+        <input class="text-input" id="profile-name-input" type="text" maxlength="24" autocomplete="nickname" placeholder="Your name" />
+        <fieldset class="profile-fieldset">
+          <legend class="field-label">Avatar</legend>
+          <div class="profile-avatar-grid" id="profile-avatar-grid"></div>
+        </fieldset>
+        <fieldset class="profile-fieldset">
+          <legend class="field-label">Colour</legend>
+          <div class="profile-color-grid" id="profile-color-grid"></div>
+        </fieldset>
+        <p class="form-error" id="profile-error" role="alert" hidden></p>
+        <div class="profile-dialog-actions">
+          <button class="text-button" id="profile-skip" type="button">Continue as guest</button>
+          <button class="button button--primary" id="profile-save" type="submit">Save profile</button>
+        </div>
+      </form>
+    </dialog>
 
     <footer class="player-footer">
       <span>One question. One room. One answer.</span>

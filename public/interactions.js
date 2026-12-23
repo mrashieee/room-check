@@ -28,6 +28,7 @@ import { createSurveyView } from "./host-lib/survey.js";
 import { createHostConnection } from "./host-lib/connection.js";
 import { createAuthView } from "./host-lib/auth-view.js";
 import { createUpdateNotice } from "./host-lib/update-notice.js";
+import { createProfileDialog } from "./profile-ui.js";
 import {
   DEFAULT_OPTIONS,
   MAX_OPTIONS,
@@ -146,6 +147,18 @@ const handsGlyph = $("#hands-glyph");
 const revealButton = $("#reveal-button");
 const hostConnection = $("#host-connection");
 const hostConnectionLabel = $("#host-connection-label");
+const hostProfileButton = $("#host-profile-button");
+const hostProfileChipAvatar = $("#host-profile-chip-avatar");
+const hostProfileChipName = $("#host-profile-chip-name");
+const hostProfileDialogElement = $("#host-profile-dialog");
+const hostProfileForm = $("#host-profile-form");
+const hostProfileNameInput = $("#host-profile-name-input");
+const hostProfileAvatarGrid = $("#host-profile-avatar-grid");
+const hostProfileColorGrid = $("#host-profile-color-grid");
+const hostProfileError = $("#host-profile-error");
+const hostProfileClose = $("#host-profile-close");
+const hostProfileSkip = $("#host-profile-skip");
+const hostProfileSave = $("#host-profile-save");
 const toast = $("#toast");
 const sessionEndedNotice = $("#session-ended-notice");
 const startNewSessionButton = $("#start-new-session");
@@ -1061,12 +1074,26 @@ function showResults(round) {
 }
 
 let lastStateRev = 0;
+let hostProfile = null;
+let hostProfileDialog = null;
+
+function renderHostProfileChip() {
+  if (!hostProfileButton) return;
+  hostProfileChipAvatar.textContent = hostProfile?.avatar || "🎤";
+  hostProfileChipName.textContent = hostProfile?.name || "Presenter";
+  hostProfileButton.setAttribute(
+    "aria-label",
+    hostProfile ? `Edit presenter profile for ${hostProfile.name}` : "Set up presenter profile",
+  );
+}
 
 function applyState(state, rev = 0) {
   const incomingRev = Number(rev) || 0;
   if (incomingRev && incomingRev <= lastStateRev) return;
   if (incomingRev) lastStateRev = incomingRev;
   if (!document.body.classList.contains("customizer-open")) applyTheme(state?.theme);
+  if (state?.hostProfile) hostProfile = state.hostProfile;
+  renderHostProfileChip();
   const presentationLive = state?.presentation?.status === "live";
   const interactionVisible = state?.interaction
     ? Boolean(state.interaction.active)
@@ -1983,4 +2010,29 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 
+hostProfileDialog = createProfileDialog({
+  dialog: hostProfileDialogElement,
+  form: hostProfileForm,
+  nameInput: hostProfileNameInput,
+  avatarGrid: hostProfileAvatarGrid,
+  colorGrid: hostProfileColorGrid,
+  error: hostProfileError,
+  closeButton: hostProfileClose,
+  skipButton: hostProfileSkip,
+  saveButton: hostProfileSave,
+  onSave: async (profile) => {
+    const result = await api("/api/host/profile", {
+      method: "POST",
+      body: profile,
+    });
+    hostProfile = result.hostProfile || profile;
+    renderHostProfileChip();
+  },
+});
+
+hostProfileButton?.addEventListener("click", () => {
+  hostProfileDialog?.open(hostProfile);
+});
+
+renderHostProfileChip();
 init();

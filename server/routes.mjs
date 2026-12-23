@@ -23,6 +23,7 @@ import {
 } from "./domain.mjs";
 import { HttpError } from "./errors.mjs";
 import { getUpdateStatus } from "./update.mjs";
+import { normalizeProfile } from "../public/profile-config.js";
 import { roomPhase } from "../state-machines.mjs";
 
 export function registerRoutes(app, deps) {
@@ -151,8 +152,56 @@ app.get("/api/state", (req, res) => {
   res.json({
     rev: getStateRev(),
     state: publicState(),
-    you: personalState(state.round, validPlayer, state.survey),
+    you: personalState(state.round, validPlayer, state.survey, state.profiles),
   });
+});
+
+app.post("/api/profile", (req, res, next) => {
+  try {
+    const playerId = typeof req.body?.playerId === "string" ? req.body.playerId : "";
+    if (!/^[a-zA-Z0-9_-]{16,64}$/.test(playerId)) {
+      throw new HttpError(400, "This browser could not be identified. Reload and try again.");
+    }
+    const profile = normalizeProfile(req.body);
+    if (!profile) {
+      throw new HttpError(400, "Choose a name between 2 and 24 characters.");
+    }
+    if (!state.profiles[playerId] && Object.keys(state.profiles).length >= 5000) {
+      throw new HttpError(429, "This room has reached its profile limit. Ask the host to clear old profiles.");
+    }
+    state.profiles[playerId] = profile;
+    scheduleSave();
+    broadcastState();
+    res.json({
+      ok: true,
+      profile,
+      rev: getStateRev(),
+      state: publicState(),
+      you: personalState(state.round, playerId, state.survey, state.profiles),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete("/api/profile", (req, res, next) => {
+  try {
+    const playerId = typeof req.body?.playerId === "string" ? req.body.playerId : "";
+    if (!/^[a-zA-Z0-9_-]{16,64}$/.test(playerId)) {
+      throw new HttpError(400, "This browser could not be identified. Reload and try again.");
+    }
+    delete state.profiles[playerId];
+    scheduleSave();
+    broadcastState();
+    res.json({
+      ok: true,
+      rev: getStateRev(),
+      state: publicState(),
+      you: personalState(state.round, playerId, state.survey, state.profiles),
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.get("/api/update", async (req, res, next) => {
@@ -576,7 +625,7 @@ app.post("/api/survey/answer", (req, res, next) => {
     res.json({
       ok: true,
       state: publicState(),
-      you: personalState(null, playerId, survey),
+      you: personalState(null, playerId, survey, state.profiles),
     });
   } catch (error) {
     next(error);
@@ -743,7 +792,7 @@ app.post("/api/hands", (req, res, next) => {
     res.json({
       ok: true,
       state: publicState(),
-      you: personalState(round, playerId),
+      you: personalState(round, playerId, null, state.profiles),
     });
   } catch (error) {
     next(error);
@@ -794,7 +843,7 @@ app.post("/api/vote", (req, res, next) => {
       ok: true,
       updated,
       state: publicState(),
-      you: personalState(round, playerId),
+      you: personalState(round, playerId, null, state.profiles),
     });
   } catch (error) {
     next(error);

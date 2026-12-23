@@ -530,6 +530,16 @@ async function main() {
     await audiencePage.goto(server.base + "/join", { waitUntil: "domcontentloaded" });
     await waitVisible(audiencePage.locator("#screen-presentation"));
     assert.match(await text(audiencePage.locator("#presentation-title")), /Smoke Test Deck/);
+    await audiencePage.click("#profile-button");
+    await waitVisible(audiencePage.locator("#profile-dialog"));
+    await audiencePage.fill("#profile-name-input", "Smoke Guest");
+    await audiencePage.locator(".profile-avatar-option").nth(2).click();
+    await audiencePage.click("#profile-save");
+    await audiencePage.waitForFunction(
+      () => document.querySelector("#profile-chip-name")?.textContent === "Smoke Guest",
+      null,
+      { timeout: 15_000 },
+    );
 
     console.log("6/15 quick poll");
     await controllerPage.click('[data-tab="poll"]');
