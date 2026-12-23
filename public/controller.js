@@ -576,7 +576,7 @@ function renderSlides() {
     const step = Number(presentation.rich?.step) || 0;
     const steps = presentation.rich?.steps;
     counter.textContent = `${index + 1} / ${slideCount}`;
-    note.textContent = "Rich slide deck is live. Use Previous/Next for animations and media.";
+    note.textContent = "PowerPoint deck is live. Use Previous/Next for animations; media controls and links are below.";
     prevButton.disabled = (index === 0 && step <= 0) || controlBusy;
     nextButton.disabled = (index >= slideCount - 1 && steps !== null && step >= steps) || controlBusy;
     renderSlideList(index);
@@ -693,7 +693,7 @@ function renderSlideList(currentIndex) {
         button.type = "button";
         button.className = "controller-slide-button controller-slide-button--rich";
         button.dataset.index = String(index);
-        button.setAttribute("aria-label", `Open rich slide ${index + 1}`);
+        button.setAttribute("aria-label", `Open slide ${index + 1}`);
         button.textContent = String(index + 1).padStart(2, "0");
         button.addEventListener("click", () => control("goto", index));
         slideList.append(button);

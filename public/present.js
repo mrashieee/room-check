@@ -196,7 +196,7 @@ function applyPresentation(next) {
   if (!slideCount) {
     setStatus("No slides yet. Start a session to use Poll, Hands or surveys from the controller.");
   } else if (presentation.kind === "rich") {
-    setStatus(`${slideCount} interactive slide${slideCount === 1 ? "" : "s"} ready. Animations, video and links play from the projector.`);
+    setStatus(`${slideCount} PowerPoint slide${slideCount === 1 ? "" : "s"} ready. Animations, video and links play from the projector.`);
   }
   startButton.disabled = presentation.status === "live";
   startButton.textContent = slideCount === 0 ? "Start session" : "Start presentation";
@@ -230,9 +230,10 @@ function renderSlides() {
     row.className = "slide-row slide-row--rich";
     const badge = document.createElement("span");
     badge.className = "slide-rich-badge";
-    badge.textContent = "Interactive";
+    badge.textContent = "PowerPoint";
     const name = document.createElement("span");
-    name.textContent = `${presentation.rich.slideCount} slides · animations, embedded video and links`;
+    const richSlideCount = presentation.rich.slideCount;
+    name.textContent = `${richSlideCount} slide${richSlideCount === 1 ? "" : "s"} · animations, video and links`;
     row.append(badge, name);
     slideList.append(row);
     return;
@@ -428,7 +429,7 @@ async function uploadPdf(file) {
 }
 
 async function importRichPresentation(file) {
-  setStatus(`Building interactive slides from ${file.name}…`);
+  setStatus(`Preparing PowerPoint slides from ${file.name}…`);
   const response = await fetch("/api/host/presentation/import-rich", {
     method: "POST",
     credentials: "same-origin",
@@ -444,7 +445,7 @@ async function importRichPresentation(file) {
     payload = await response.json().catch(() => null);
   }
   if (!response.ok) {
-    const error = new Error(payload?.error || `Could not build interactive slides from ${file.name}.`);
+    const error = new Error(payload?.error || `Could not prepare PowerPoint slides from ${file.name}.`);
     error.status = response.status;
     throw error;
   }
@@ -523,9 +524,9 @@ async function handleFiles(files) {
     const readyMessage = `Ready. ${count} slide${count === 1 ? "" : "s"} in the deck.`;
     const notes = [];
     if (endedLiveDeck) notes.push("The live presentation was ended to change the deck.");
-    if (importedRich) notes.push("Interactive presentation: animations, embedded video and links play from the projector.");
+    if (importedRich) notes.push("PowerPoint slides ready: animations, embedded video and links play from the projector.");
     if (importedOffice) notes.push("PowerPoint/ODP pages were rendered as static slides; animations and video are not imported yet.");
-    if (deckReplacedFromRich && !importedRich) notes.push("The interactive deck was replaced with static slides.");
+    if (deckReplacedFromRich && !importedRich) notes.push("The PowerPoint deck was replaced with static slides.");
     if (truncatedDeck) notes.push("The deck limit is 80 slides; extra pages were skipped.");
     setStatus(notes.length ? `${readyMessage} ${notes.join(" ")}` : readyMessage);
   } catch (error) {

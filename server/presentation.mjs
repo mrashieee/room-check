@@ -455,7 +455,7 @@ export function importRichPresentation(buffer, name) {
   }
   const extension = path.extname(path.basename(String(name || "presentation"))).toLowerCase();
   if (!RICH_PRESENTATION_EXTENSIONS.has(extension)) {
-    throw new HttpError(415, "Interactive import supports .pptx, .pptm, .ppsx and .potx files.");
+    throw new HttpError(415, "Animated slides need a .pptx, .pptm, .ppsx or .potx PowerPoint file.");
   }
   if (buffer[0] !== 0x50 || buffer[1] !== 0x4b) {
     throw new HttpError(400, "That presentation file is not valid.");
@@ -467,7 +467,7 @@ export function importRichPresentation(buffer, name) {
       lang: "en",
     });
   } catch (error) {
-    throw new HttpError(422, "That PowerPoint could not be converted to interactive slides. The static import may still work.");
+    throw new HttpError(422, "That PowerPoint could not keep its animations and media. The static slide import may still work.");
   }
   const slideCount = Number(converted?.presentation?.slides?.length) || 0;
   if (slideCount === 0) throw new HttpError(422, "That PowerPoint has no slides to import.");
@@ -477,7 +477,7 @@ export function importRichPresentation(buffer, name) {
   const html = injectRichBridge(String(converted.html || ""));
   const htmlBytes = Buffer.byteLength(html, "utf8");
   if (htmlBytes > PRESENTATION_RICH_MAX_HTML_BYTES) {
-    throw new HttpError(413, "That interactive deck is too large. Try the static PowerPoint import.");
+    throw new HttpError(413, "That PowerPoint is too large for animations and media. Try the static slide import.");
   }
   if (presentation.status === "closed") {
     presentation.status = "ready";
@@ -680,7 +680,7 @@ export function addPresentationSlide(buffer, mime, name) {
     throw new HttpError(409, "End the presentation before changing the deck.");
   }
   if (presentation.kind === "rich") {
-    throw new HttpError(409, "Discard the interactive presentation before adding image slides.");
+    throw new HttpError(409, "Discard the PowerPoint deck before adding image slides.");
   }
   if (presentation.status === "closed") {
     presentation.status = "ready";
@@ -725,7 +725,7 @@ export function deletePresentationSlide(slideId) {
     throw new HttpError(409, "End the presentation before changing the deck.");
   }
   if (presentation.kind === "rich") {
-    throw new HttpError(409, "Discard the interactive presentation before changing image slides.");
+    throw new HttpError(409, "Discard the PowerPoint deck before changing image slides.");
   }
   if (presentation.status === "closed") {
     presentation.status = "ready";
@@ -916,12 +916,12 @@ export function controlPresentation(action, index, fitMode, scroll, itemId, medi
 export function syncRichPresentation(index, step, steps, actions) {
   const presentation = state.presentation;
   if (!presentation || presentation.kind !== "rich") {
-    throw new HttpError(404, "There is no interactive presentation to sync.", "rich_missing");
+    throw new HttpError(404, "There is no PowerPoint presentation to sync.", "rich_missing");
   }
   const count = presentation.rich?.slideCount || 0;
   const nextIndex = Math.floor(Number(index));
   if (!Number.isInteger(nextIndex) || nextIndex < 0 || nextIndex >= count) {
-    throw new HttpError(400, "That interactive slide does not exist.");
+    throw new HttpError(400, "That slide does not exist.");
   }
   const nextStep = Math.max(0, Math.floor(Number(step) || 0));
   const stepsNumber = Number(steps);
