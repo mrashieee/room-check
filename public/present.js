@@ -497,9 +497,11 @@ async function handleFiles(files) {
   let importedOffice = false;
   let importedRich = false;
   let truncatedDeck = false;
+  let endedLiveDeck = false;
   deckReplacedFromRich = false;
   try {
     await createOrRefreshPresentation();
+    endedLiveDeck = await closeLivePresentationForEdit();
     for (const file of files) {
       setStatus(`Adding ${file.name} (${file.type || "unknown type"}, ${formatBytes(file.size)})…`);
       if (file.type === "application/pdf" || /\.pdf$/i.test(file.name || "")) {
@@ -520,6 +522,7 @@ async function handleFiles(files) {
     const count = presentation.kind === "rich" ? presentation.rich?.slideCount || 0 : presentation.slides.length;
     const readyMessage = `Ready. ${count} slide${count === 1 ? "" : "s"} in the deck.`;
     const notes = [];
+    if (endedLiveDeck) notes.push("The live presentation was ended to change the deck.");
     if (importedRich) notes.push("Rich presentation: animations, embedded video and links play from the projector.");
     if (importedOffice) notes.push("PowerPoint/ODP pages were rendered as static slides; animations and video are not imported yet.");
     if (deckReplacedFromRich && !importedRich) notes.push("The rich deck was replaced with static slides.");
@@ -1083,14 +1086,32 @@ async function stopPresentation() {
   }
 }
 
+async function closeLivePresentationForEdit() {
+  if (!presentation || presentation.status !== "live") return false;
+  const payload = await request("/api/host/presentation/close", { method: "POST" });
+  presentation = payload.presentation || presentation;
+  controllerToken = payload.token || controllerToken;
+  applyPresentation(presentation);
+  return true;
+}
+
 async function discardPresentation() {
-  if (!window.confirm("Discard this deck? The slides will be deleted.")) return;
+  const live = presentation?.status === "live";
+  const message = live
+    ? "This presentation is live. End it and discard the deck? The slides will be deleted."
+    : "Discard this deck? The slides will be deleted.";
+  if (!window.confirm(message)) return;
   try {
+    const endedLive = await closeLivePresentationForEdit();
     const payload = await request("/api/host/presentation", { method: "DELETE" });
     presentation = payload.presentation;
     controllerToken = payload.token || controllerToken;
     applyPresentation(presentation);
-    setStatus("Deck discarded. The controller link is still active; add slides or start a session.");
+    setStatus(
+      endedLive
+        ? "Live presentation ended. Deck discarded and the controller link is still active."
+        : "Deck discarded. The controller link is still active; add slides or start a session.",
+    );
   } catch (error) {
     setStatus(error?.message || "Could not discard the deck.", { error: true });
   }
