@@ -346,6 +346,32 @@ function richBridgeScript() {
       actions: collected.items
     };
   }
+  function setupAnimatedGifs() {
+    var images = document.querySelectorAll("svg image");
+    for (var i = 0; i < images.length; i += 1) {
+      var node = images[i];
+      var href = node.getAttribute("href") || node.getAttribute("xlink:href") || "";
+      if (href.indexOf("data:image/gif") !== 0) continue;
+      var host = node.closest ? node.closest(".pp-pic") : null;
+      if (!host || host.querySelector('[data-roomcheck-gif="1"]')) continue;
+      var img = document.createElement("img");
+      img.setAttribute("data-roomcheck-gif", "1");
+      img.src = href;
+      img.alt = "";
+      img.setAttribute("aria-hidden", "true");
+      img.style.position = "absolute";
+      img.style.left = "0";
+      img.style.top = "0";
+      img.style.width = "100%";
+      img.style.height = "100%";
+      img.style.display = "block";
+      img.style.zIndex = "0";
+      img.style.pointerEvents = "none";
+      var preserve = node.getAttribute("preserveAspectRatio") || "none";
+      img.style.objectFit = preserve === "none" ? "fill" : "contain";
+      host.appendChild(img);
+    }
+  }
   function stateKey(current) {
     var actions = (current.actions || []).map(function (item) {
       if (item && item.kind === "media") {
@@ -391,6 +417,7 @@ function richBridgeScript() {
       setTimeout(ready, 80);
       return;
     }
+    setupAnimatedGifs();
     try {
       while (pending.length && player()) apply(pending.shift());
     } catch (error) {

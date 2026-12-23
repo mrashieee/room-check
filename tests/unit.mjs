@@ -744,6 +744,7 @@ try {
     const html = await response.text();
     assert.match(html, /pptxPlayer/);
     assert.match(html, /roomcheck-rich/);
+    assert.match(html, /setupAnimatedGifs/);
 
     response = await hostFetch(base, cookie, "/api/host/presentation/start", {
       method: "POST",
