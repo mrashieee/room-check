@@ -19,6 +19,9 @@ const tunnelHost = bind === "0.0.0.0" ? "127.0.0.1" : bind === "::" ? "::1" : bi
 const localUrl = `http://${tunnelHost.includes(":") ? `[${tunnelHost}]` : tunnelHost}:${port}`;
 const startedAt = Date.now();
 
+const tunnelToken = String(process.env.CLOUDFLARE_TUNNEL_TOKEN || "").trim();
+const stablePublicUrl = String(process.env.PUBLIC_URL || "").trim().replace(/\/+$/, "");
+
 let tunnel = null;
 let server = null;
 let shuttingDown = false;
@@ -134,6 +137,72 @@ function waitForTunnel(tunnelProcess) {
   });
 }
 
+function startNamedTunnel(token, publicUrl) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, ["tunnel", "--no-autoupdate", "run", "--token", token], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let connected = false;
+    let stdoutBuffer = "";
+    let stderrBuffer = "";
+
+    const onLine = (line) => {
+      if (!line) return;
+      if (/registered tunnel connection/i.test(line)) {
+        if (!connected) {
+          connected = true;
+          cleanup();
+          resolve(child);
+        }
+        log("Named tunnel connected to Cloudflare.");
+        return;
+      }
+      if (/error|failed|invalid|unauthorized/i.test(line)) {
+        warn(line.toLowerCase().includes("token") ? "Cloudflare reported a tunnel token problem." : `cloudflared: ${line}`);
+      }
+    };
+    const consume = (source) => (chunk) => {
+      const next = source === "stdout" ? stdoutBuffer + chunk.toString() : stderrBuffer + chunk.toString();
+      const lines = next.split(/\r?\n/);
+      const rest = lines.pop() || "";
+      if (source === "stdout") stdoutBuffer = rest;
+      else stderrBuffer = rest;
+      for (const line of lines) onLine(line.trim());
+    };
+    const cleanup = () => {
+      clearTimeout(timeout);
+      child.stdout?.off("data", onStdout);
+      child.stderr?.off("data", onStderr);
+      child.off("error", onError);
+      child.off("exit", onExit);
+    };
+    const onStdout = consume("stdout");
+    const onStderr = consume("stderr");
+    const onError = (error) => {
+      cleanup();
+      reject(error);
+    };
+    const onExit = (code) => {
+      if (shuttingDown) return;
+      cleanup();
+      reject(new Error(`Cloudflare named tunnel exited early (code ${code ?? "unknown"}). Check CLOUDFLARE_TUNNEL_TOKEN and PUBLIC_URL.`));
+    };
+    const timeout = setTimeout(() => {
+      cleanup();
+      if (connected) return;
+      reject(new Error(`The named tunnel did not connect in time. Check that ${publicUrl} is routed to this tunnel.`));
+    }, 60_000);
+
+    child.stdout?.on("data", onStdout);
+    child.stderr?.on("data", onStderr);
+    child.on("error", onError);
+    child.on("exit", onExit);
+    child.stop = () => {
+      if (child.exitCode === null) child.kill("SIGTERM");
+    };
+  });
+}
+
 async function publicLinkHealthy(url) {
   try {
     const response = await fetch(url + "/healthz", {
@@ -190,12 +259,28 @@ async function main() {
   try {
     await ensureCloudflared();
 
-    console.log("");
-    log("Opening a temporary public link…");
-    log("This can take a few seconds.");
+    if (tunnelToken) {
+      if (!stablePublicUrl) {
+        throw new Error("Set PUBLIC_URL to the tunnel hostname (for example https://room.example.com) when using CLOUDFLARE_TUNNEL_TOKEN.");
+      }
+      console.log("");
+      log(`Starting named Cloudflare tunnel for ${stablePublicUrl}…`);
+      tunnel = await startNamedTunnel(tunnelToken, stablePublicUrl);
+      url = stablePublicUrl;
+    } else if (stablePublicUrl) {
+      console.log("");
+      log(`PUBLIC_URL is set to ${stablePublicUrl}.`);
+      log("No new tunnel will be opened; make sure your reverse proxy or existing tunnel points to this port.");
+      url = stablePublicUrl;
+    } else {
+      console.log("");
+      log("Opening a temporary public link…");
+      log("This link changes each run. Set CLOUDFLARE_TUNNEL_TOKEN and PUBLIC_URL for a stable link.");
+      log("This can take a few seconds.");
 
-    tunnel = Tunnel.quick(localUrl, { "--no-autoupdate": true });
-    url = await waitForTunnel(tunnel);
+      tunnel = Tunnel.quick(localUrl, { "--no-autoupdate": true });
+      url = await waitForTunnel(tunnel);
+    }
   } catch (error) {
     console.error("");
     logError("Could not open a public link.");
@@ -231,7 +316,7 @@ async function main() {
     shutdown(1);
   });
 
-  tunnel.on("exit", (code) => {
+  tunnel?.on("exit", (code) => {
     if (shuttingDown) return;
     logError("The public tunnel closed unexpectedly. Stop and run npm run share again.");
     if (server && !server.killed) server.kill("SIGTERM");
