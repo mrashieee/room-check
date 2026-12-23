@@ -224,11 +224,11 @@ For phones on cellular or another network, stop `npm start` and run:
 npm run share
 ```
 
-This creates a temporary Cloudflare quick tunnel and starts Room Check with `PUBLIC_URL` set to the public HTTPS address. The QR codes, audience link and `/share` card use that address automatically.
+This creates a temporary public tunnel and starts Room Check with `PUBLIC_URL` set to the public HTTPS address. The QR codes, audience link and `/share` card use that address automatically. It tries a Cloudflare quick tunnel first; if the quick-tunnel hostname does not resolve, it automatically falls back to a temporary Serveo SSH tunnel (requires the `ssh` command).
 
-The first run may download a small tunnel helper. Cloudflare can take a minute or two to propagate a new hostname; wait for **Public link verified and ready** in the terminal before sharing the QR.
+The first run may download a small tunnel helper. Wait for the short **Room Check is ready** summary in the terminal; it shows the local URL, public URL, port and tunnel provider before sharing the QR.
 
-Keep the process running for the whole event. A quick tunnel URL is temporary and generally changes every time you restart `npm run share`; see **Stable public link** below for a named tunnel.
+Keep the process running for the whole event. A temporary tunnel URL generally changes every time you restart `npm run share`; see **Stable public link** below for a named tunnel.
 
 The tunnel carries the website, API, WebSocket updates and—when a phone controller is paired—the slide preview images that controller requests. It does **not** send slides or video to audience phones. Audience phones receive the silent audience screen, not the projector.
 
@@ -388,7 +388,7 @@ PUBLIC_URL=https://poll.example.com
 This is the address phones will use. It affects the QR code, the audience link and the share card, not the port the server listens on.
 
 - Same Wi-Fi: usually left unset; it falls back to the machine's LAN address.
-- Quick tunnel: `npm run share` sets it automatically to a temporary `trycloudflare.com` address.
+- Quick tunnel: `npm run share` sets it automatically to a temporary Cloudflare quick-tunnel or Serveo fallback address.
 - Named tunnel: set it to your fixed tunnel hostname and set `CLOUDFLARE_TUNNEL_TOKEN`.
 - Reverse proxy or custom domain: set it to the full HTTPS origin, such as `https://poll.example.com`.
 
@@ -565,8 +565,8 @@ Render, Railway, Fly.io, and VPS providers can all run the app. On free tiers, c
 | Host page does not load | Make sure the terminal process is still running. Check `http://localhost:3000/healthz`. |
 | Phones on the same Wi-Fi cannot connect | Confirm both devices are on the same non-guest network, allow port 3000 through the firewall, or use `npm run share`. |
 | QR code points to `localhost` or the wrong address | Set `PUBLIC_URL`, or run `npm run share` and open `/share` again. |
-| Public link shows a Cloudflare 530 error right after startup | Wait for **Public link verified and ready**. If it persists, restart `npm run share`. |
-| Public link stopped working | The `npm run share` process was stopped or lost connectivity. Run it again; a quick-tunnel URL changes, while a named tunnel keeps the same `PUBLIC_URL`. |
+| Public link does not resolve or shows a Cloudflare 530 error | Wait for **Room Check is ready** in the terminal. `npm run share` automatically falls back to Serveo when a Cloudflare quick-tunnel hostname does not resolve; for a stable link use a named tunnel. |
+| Public link stopped working | The `npm run share` process was stopped or lost connectivity. Run it again; a temporary tunnel URL changes, while a named tunnel keeps the same `PUBLIC_URL`. |
 | Audience cannot see the slides | That is by design. Slides stay on the projector. Audience phones show the silent prompt, poll, hands or survey screen. |
 | Controller QR does not pair | Make sure the presentation is ready or live, the phone and host are on the same app URL, and the controller link has not been rotated or closed. Use the host password fallback. |
 | PDF pages look blurry | Re-upload the PDF; pages are rendered in the browser at 1.5× scale and stored as images. Large decks take longer to process. |
@@ -664,7 +664,7 @@ Useful commands:
 
 ```bash
 npm start             # run the server with .env
-npm run share         # run with a temporary public Cloudflare tunnel
+npm run share         # run with a temporary public tunnel (Cloudflare quick or Serveo fallback)
 npm run reset-password
 npm run backup-data   # copy .data to a timestamped backup
 npm run check         # syntax checks (covers every public/*.js, scripts, tests)
@@ -831,7 +831,7 @@ Target setup: Chromium desktop for the projector and host console (covered by th
 ### Shipped in 3.3.0
 
 - Local guest and presenter profiles with names, avatars and colors (no accounts).
-- Stable public links via named Cloudflare Tunnels and `PUBLIC_URL`, with quick-tunnel fallback.
+- Stable public links via named Cloudflare Tunnels and `PUBLIC_URL`, with automatic quick-tunnel / Serveo SSH fallback.
 - Static PowerPoint/ODP slide import and a sandboxed PowerPoint player for `.pptx` decks with animations, transitions, embedded video/audio, links, speaker notes and GIFs.
 - Controller **On this slide** panel for links, media play/pause, timeline seek, mute, volume and animation triggers.
 - Configurable deck limit via `PRESENTATION_MAX_SLIDES` (default 80).

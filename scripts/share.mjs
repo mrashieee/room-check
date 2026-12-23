@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+import dns from "node:dns/promises";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
@@ -24,6 +25,7 @@ const stablePublicUrl = String(process.env.PUBLIC_URL || "").trim().replace(/\/+
 
 let tunnel = null;
 let server = null;
+let providerLabel = "";
 let shuttingDown = false;
 
 function delay(ms) {
@@ -109,13 +111,11 @@ function waitForTunnel(tunnelProcess) {
 
     const onUrl = (value) => {
       url = value;
-      log(`Public URL received: ${value}`);
       finishIfReady();
     };
 
     const onConnected = () => {
       connected = true;
-      log("Tunnel connected to Cloudflare.");
       finishIfReady();
     };
 
@@ -154,7 +154,6 @@ function startNamedTunnel(token, publicUrl) {
           cleanup();
           resolve(child);
         }
-        log("Named tunnel connected to Cloudflare.");
         return;
       }
       if (/error|failed|invalid|unauthorized/i.test(line)) {
@@ -217,26 +216,103 @@ async function publicLinkHealthy(url) {
   }
 }
 
-async function verifyPublicLink(url) {
-  console.log("");
-  log("Waiting for the public link to propagate…");
-  const deadline = Date.now() + 120_000;
+async function verifyPublicLink(url, timeoutMs = 45_000) {
+  const deadline = Date.now() + timeoutMs;
   let successes = 0;
-  let attempt = 0;
-
   while (Date.now() < deadline) {
-    attempt += 1;
     if (await publicLinkHealthy(url)) {
       successes += 1;
-      log(`Health check ${attempt}: ok (${successes}/3).`);
-      if (successes >= 3) return true;
+      if (successes >= 2) return true;
     } else {
       successes = 0;
-      log(`Health check ${attempt}: not ready yet.`);
     }
-    await delay(2000);
+    await delay(1500);
   }
   return false;
+}
+
+async function urlHostResolves(url, timeoutMs = 6_000) {
+  let hostname = "";
+  try {
+    hostname = new URL(url).hostname;
+  } catch {
+    return false;
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const result = await dns.lookup(hostname);
+      if (result?.address) return true;
+    } catch {
+      // Keep retrying briefly: quick-tunnel DNS records can take a moment.
+    }
+    await delay(750);
+  }
+  return false;
+}
+
+function stopTunnelHandle(handle) {
+  if (!handle) return;
+  try {
+    if (typeof handle.stop === "function") handle.stop();
+    else if (typeof handle.kill === "function") handle.kill("SIGTERM");
+  } catch {
+    // Already stopped.
+  }
+}
+
+function startServeoTunnel() {
+  return new Promise((resolve, reject) => {
+    const target = tunnelHost.includes(":") ? `[${tunnelHost}]:${port}` : `${tunnelHost}:${port}`;
+    const ssh = spawn(
+      "ssh",
+      [
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "UserKnownHostsFile=/dev/null",
+        "-o", "ServerAliveInterval=30",
+        "-o", "ServerAliveCountMax=3",
+        "-o", "ExitOnForwardFailure=yes",
+        "-R", `80:${target}`,
+        "serveo.net",
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let output = "";
+    let settled = false;
+    const finish = (fn) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      fn();
+    };
+    const cleanup = () => {
+      clearTimeout(timer);
+      ssh.stdout?.off("data", onData);
+      ssh.stderr?.off("data", onData);
+      ssh.off("error", onError);
+      ssh.off("exit", onExit);
+    };
+    const onData = (chunk) => {
+      output += chunk.toString();
+      const match = output.match(/https:\/\/[a-z0-9.-]+\.serveousercontent\.com/i);
+      if (!match) return;
+      finish(() => {
+        const url = match[0];
+        ssh.publicUrl = url;
+        ssh.stop = () => {
+          if (ssh.exitCode === null) ssh.kill("SIGTERM");
+        };
+        resolve(ssh);
+      });
+    };
+    const onError = (error) => finish(() => reject(error.code === "ENOENT" ? new Error("Serveo fallback needs the ssh command, but it was not found.") : error));
+    const onExit = (code) => finish(() => reject(new Error(`Serveo tunnel exited early (code ${code ?? "unknown"}).`)));
+    const timer = setTimeout(() => finish(() => reject(new Error("Serveo tunnel did not provide a URL in time."))), 30_000);
+    ssh.stdout?.on("data", onData);
+    ssh.stderr?.on("data", onData);
+    ssh.on("error", onError);
+    ssh.on("exit", onExit);
+  });
 }
 
 function portIsFree(port, host) {
@@ -267,19 +343,34 @@ async function main() {
       log(`Starting named Cloudflare tunnel for ${stablePublicUrl}…`);
       tunnel = await startNamedTunnel(tunnelToken, stablePublicUrl);
       url = stablePublicUrl;
+      providerLabel = "named Cloudflare tunnel";
     } else if (stablePublicUrl) {
       console.log("");
       log(`PUBLIC_URL is set to ${stablePublicUrl}.`);
       log("No new tunnel will be opened; make sure your reverse proxy or existing tunnel points to this port.");
       url = stablePublicUrl;
+      providerLabel = "existing PUBLIC_URL / reverse proxy";
     } else {
       console.log("");
       log("Opening a temporary public link…");
       log("This link changes each run. Set CLOUDFLARE_TUNNEL_TOKEN and PUBLIC_URL for a stable link.");
-      log("This can take a few seconds.");
 
-      tunnel = Tunnel.quick(localUrl, { "--no-autoupdate": true });
-      url = await waitForTunnel(tunnel);
+      try {
+        tunnel = Tunnel.quick(localUrl, { "--no-autoupdate": true });
+        const quickUrl = await waitForTunnel(tunnel);
+        if (!(await urlHostResolves(quickUrl))) {
+          throw new Error("Cloudflare quick-tunnel hostname did not resolve.");
+        }
+        url = quickUrl;
+        providerLabel = "Cloudflare quick tunnel";
+      } catch (error) {
+        stopTunnelHandle(tunnel);
+        tunnel = null;
+        warn(`Cloudflare quick tunnel unavailable (${error.message}); falling back to Serveo SSH…`);
+        tunnel = await startServeoTunnel();
+        url = tunnel.publicUrl;
+        providerLabel = "Serveo SSH tunnel";
+      }
     }
   } catch (error) {
     console.error("");
@@ -293,9 +384,10 @@ async function main() {
     return;
   }
 
-  log(`Tunnel ready. Starting Room Check on ${localUrl}…`);
-
-  server = spawn(process.execPath, ["--env-file-if-exists=.env", "server.mjs"], {
+  const serverArgs = fs.existsSync(path.join(root, ".env"))
+    ? ["--env-file-if-exists=.env", "server.mjs"]
+    : ["server.mjs"];
+  server = spawn(process.execPath, serverArgs, {
     cwd: root,
     stdio: "inherit",
     env: {
@@ -327,14 +419,17 @@ async function main() {
   if (shuttingDown) return;
 
   if (verified) {
-    log("Public link verified and ready:");
-    console.log("  " + url);
-    log("Keep this terminal open for the whole event.");
+    console.log("");
+    console.log("Room Check is ready");
+    console.log(`  Local:  http://localhost:${port}`);
+    console.log(`  Public: ${url}`);
+    console.log(`  Port:   ${port}`);
+    if (providerLabel) console.log(`  Tunnel: ${providerLabel}`);
+    console.log("Keep this process running.");
   } else {
-    warn("The public link is taking longer than expected to come online.");
-    warn("It may become available shortly:");
+    warn("The public link is not reachable yet:");
     console.log("  " + url);
-    warn("If it does not work, restart with: npm run share");
+    warn(`Local fallback is still available at http://localhost:${port}`);
   }
 }
 
