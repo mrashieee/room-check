@@ -10,7 +10,7 @@ npm run preflight
 npm run share   # remote audience, or: npm start (same Wi-Fi)
 ```
 
-- Keep this terminal open. The tunnel URL changes on every restart.
+- Keep this terminal open. Named Cloudflare tunnel URLs stay stable; temporary quick/Serveo URLs change on restart. Prefer a named Cloudflare Tunnel for remote events.
 - Laptop plugged in, sleep disabled, projector at 1920×1080.
 
 ## Links

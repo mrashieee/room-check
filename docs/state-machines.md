@@ -1,6 +1,6 @@
 # Room Check — state machines
 
-Last updated: **2026-11-09**
+Last updated: **2026-12-24**
 Scope: `server.mjs`, `state-machines.mjs`, `public/*.js`, persistence and connection handling.
 Status: Phase 1 implemented; the server is authoritative, the derived contract is in
 `state-machines.mjs`, and the host/projector/controller projections consume it.
@@ -70,7 +70,7 @@ on the host, projector, controller and audience surfaces.
 
 | Machine | States | Events | Where it lives | Current representation |
 | --- | --- | --- | --- | --- |
-| Presentation | `none`, `ready`, `live`, `closed`; `live` has `view: slides/poll/hands/survey`; deck kind is `images` or `rich` | create, upload image/PDF/static import, rich import, delete, discard, start, reopen, close, control, rich sync, rotate token | `createPresentation`, `addPresentationSlide`, `convertOfficePresentation`, `importRichPresentation`, `deletePresentationSlide`, `startPresentation`, `controlPresentation`, `syncRichPresentation`, `discardPresentationDeck`, `endPresentationInteraction` | `state.presentation.status` + `activeView` + `kind` + nullable `state.presentation` (/present renders `/api/presentation/rich/:id` in a sandboxed iframe; controller syncs index/step/actions via `POST /api/presentation/rich/sync`; `controlPresentation("activate")` queues current-slide link/media/trigger actions) |
+| Presentation | `none`, `ready`, `live`, `closed`; `live` has `view: slides/poll/hands/survey`; deck kind is `images` or `rich` | create, upload image/PDF/static import, rich import, delete, discard, start, reopen, close, control, rich sync, rotate token | `createPresentation`, `addPresentationSlide`, `convertOfficePresentation`, `importRichPresentation`, `deletePresentationSlide`, `startPresentation`, `controlPresentation`, `syncRichPresentation`, `discardPresentationDeck`, `endPresentationInteraction` | `state.presentation.status` + `activeView` + `kind` + nullable `state.presentation` (/present renders `/api/presentation/rich/:id` in a sandboxed iframe; controller syncs index/step/actions/notes via `POST /api/presentation/rich/sync`; `controlPresentation("activate")` queues current-slide link/media/trigger actions) |
 | Interaction (poll) | `none`, `open`, `revealed` | open, reveal by host, reveal by timer, reset, replace | `openRound`, `revealRound`, `armRevealTimer`, `startPresentationInteraction`, `resetRound` | `state.round.status` |
 | Interaction (hands) | `none`, `open`, `closed` | open, close by host, reset | `createRound`, `/api/host/hands/close`, `/api/presentation/interaction/close-hands` | `state.round.status` |
 | Interaction (survey) | `none`, `open`, `closed` | start, close by host, close by timer, reset | `startSurvey`, `closeSurvey`, `armSurveyTimer`, `endSession`, `resetRound` | `state.survey.status` |
@@ -427,7 +427,7 @@ No client should need to know that `closed` means survey-closed vs room-ended.
 
 ### Verification
 
-Last run: `npm run check`, `npm run version:check`, `npm run test:unit` (24/24),
+Last run: `npm run check`, `npm run version:check`, `npm run test:unit` (30/30),
 `npm run test:smoke` (15 workflows) and `npm run preflight` (ready, no-backup
 warning). The smoke suite now ends a closed survey through the real host UI and
 confirms the audience reaches `/thanks`.

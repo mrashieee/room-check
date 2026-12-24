@@ -32,6 +32,10 @@ Fast HTTP-level tests against a temporary server with a throwaway `DATA_DIR`:
 - resuming a live deck reopens the room
 - poll state survives a server restart
 - `PUBLIC_URL=https` does not force Secure cookies over local HTTP
+- presentation title updates on the controller while ready and live
+- guest and presenter profiles save, validate and clear
+- office presentation import validates auth and file type
+- rich presentation import serves the player, syncs notes/actions and keeps notes out of public state
 - host logout requires auth and revokes previously copied cookies
 
 ## Smoke test (browser)
@@ -48,6 +52,7 @@ The test starts a temporary Room Check server on a free local port with a throwa
 - protected landing and host setup
 - landing and host theme customiser open/save/close
 - image and PDF slide upload
+- projector controls hidden by default until the pointer moves near the bottom edge
 - projector next/previous, fit, rotate, deck/resume, End presentation and display-bar end
 - controller token pairing, password pairing, fit, rotate, slide jump and slide controls
 - poll add/remove, vote, vote change, write-in and write-in disable toggle

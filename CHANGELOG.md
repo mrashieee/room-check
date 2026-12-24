@@ -4,12 +4,12 @@ All notable changes to Room Check are documented here.
 
 ## Unreleased
 
-## 3.3.0 — 2026-12-23
+## 3.3.0 — 2026-12-24
 
 ### Added
 
 - Local audience and presenter profiles with names, avatars and colors, stored locally with no accounts or cloud identity
-- Stable public links through named Cloudflare Tunnels (`CLOUDFLARE_TUNNEL_TOKEN` plus `PUBLIC_URL`), with quick-tunnel fallback
+- Stable public links through named Cloudflare Tunnels (`CLOUDFLARE_TUNNEL_TOKEN` plus `PUBLIC_URL`), with quick-tunnel and Serveo SSH fallback for temporary links
 - Static PowerPoint/ODP import: `.ppt`, `.pps`, `.odp` and unsupported `.pptx` files convert through LibreOffice to PDF slide images
 - PowerPoint `.pptx`, `.pptm`, `.ppsx` and `.potx` playback through a sandboxed offline PowerPoint player (pinned `pptx2html`): animations, slide transitions, embedded video/audio, clickable links, speaker notes and animated GIF pictures
 - Controller **On this slide** actions for PowerPoint decks: open external links on the presenter device, jump internal links, play/pause audio/video, seek the timeline, mute/volume and fire interactive animation triggers
@@ -28,6 +28,7 @@ All notable changes to Room Check are documented here.
 - Long button labels and headings now wrap inside narrow phone screens instead of overflowing horizontally
 - Projector controls now stay hidden until the pointer moves near the bottom edge
 - `npm run share` falls back to a Serveo SSH tunnel when a Cloudflare quick-tunnel hostname does not resolve, and prints a concise local URL, public URL, port and tunnel provider summary
+- Named Cloudflare tunnel failures now include Cloudflare's error detail and point to the token, `PUBLIC_URL` and Public Hostname route checks
 - Plain-language PowerPoint wording replaces internal "rich/interactive" UI labels, and the redundant rich-deck note was removed from the controller
 
 ### Changed

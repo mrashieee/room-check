@@ -18,7 +18,7 @@
 
 Room Check is a self-hosted presenter assistant for the room in front of you and the audience joining from somewhere else. Build a slide deck, show it on the projector, control it from your phone, and let the audience join by QR for silent prompts, polls, hands and surveys. Use it for classes, workshops, team meetings and events where you want a quick pulse without passing a microphone.
 
-It is **offline-first**: the presenter laptop owns the slides and the presentation state. Audience screens do not display the deck or a live video stream. When people are not on the same network, the app uses a temporary Cloudflare tunnel for the web page, API and WebSocket updates — not for video.
+It is **offline-first**: the presenter laptop owns the slides and the presentation state. Audience screens do not display the deck or a live video stream. When people are not on the same network, it can use a named Cloudflare Tunnel (or a temporary fallback tunnel) for the web page, API and WebSocket updates — not for video.
 
 <p align="center"><sub>Real screens from a local session.</sub></p>
 
@@ -107,7 +107,7 @@ For an audience outside your Wi-Fi, stop `npm start` and run:
 npm run share
 ```
 
-Wait for **Public link verified and ready**, then share the printed HTTPS link or the QR from `/share`.
+Wait for the **Room Check is ready** summary, then share the printed public HTTPS link or the QR from `/share`. For a stable link, use a named Cloudflare Tunnel.
 
 ## How to use the app
 
@@ -119,7 +119,7 @@ Once Room Check is running, open [http://localhost:3000/how-to](http://localhost
 | --- | --- |
 | Try it on one computer | `npm start` |
 | Audience on the same Wi-Fi | `npm start`, use the LAN audience link |
-| Audience on cellular or another network | `npm run share` |
+| Audience on cellular or another network | Named Cloudflare Tunnel; `npm run share` temporary fallback for tests |
 | Projector slides + phone controller | Open `/present`, then scan the controller QR |
 | Quick poll, survey or wheel | Open `/interactions` |
 | Permanent domain and HTTPS | Run behind a reverse proxy with `PUBLIC_URL` set |
@@ -224,15 +224,13 @@ For phones on cellular or another network, stop `npm start` and run:
 npm run share
 ```
 
-This creates a temporary public tunnel and starts Room Check with `PUBLIC_URL` set to the public HTTPS address. The QR codes, audience link and `/share` card use that address automatically. It tries a Cloudflare quick tunnel first; if the quick-tunnel hostname does not resolve, it automatically falls back to a temporary Serveo SSH tunnel (requires the `ssh` command).
+This creates a temporary public tunnel and starts Room Check with `PUBLIC_URL` set to the public HTTPS address. The QR codes, audience link and `/share` card use that address automatically. It tries a Cloudflare quick tunnel first; if the quick-tunnel hostname does not resolve, it automatically falls back to a temporary Serveo SSH tunnel (requires the `ssh` command). Cloudflare quick tunnels are currently unreliable; for an event or reusable link, use a named Cloudflare Tunnel below.
 
 The first run may download a small tunnel helper. Wait for the short **Room Check is ready** summary in the terminal; it shows the local URL, public URL, port and tunnel provider before sharing the QR.
 
 Keep the process running for the whole event. A temporary tunnel URL generally changes every time you restart `npm run share`; see **Stable public link** below for a named tunnel.
 
 The tunnel carries the website, API, WebSocket updates and—when a phone controller is paired—the slide preview images that controller requests. It does **not** send slides or video to audience phones. Audience phones receive the silent audience screen, not the projector.
-
-### Custom domain or permanent URL
 
 ### Stable public link
 
@@ -552,7 +550,7 @@ location / {
 - **One instance only** — live state is held in memory and mirrored to disk, so do not scale to multiple replicas
 - `PUBLIC_URL` set if the public URL differs from the address used to open the host console
 
-Render, Railway, Fly.io, and VPS providers can all run the app. On free tiers, check whether the service sleeps or uses an ephemeral filesystem; either can interrupt a live session or lose the host password. A free Cloudflare quick tunnel is usually the simplest option for a single event.
+Render, Railway, Fly.io, and VPS providers can all run the app. On free tiers, check whether the service sleeps or uses an ephemeral filesystem; either can interrupt a live session or lose the host password. For a stable public URL, use a named Cloudflare Tunnel or a reverse proxy with HTTPS; quick tunnels are temporary and currently unreliable.
 
 ## Troubleshooting
 
@@ -608,7 +606,7 @@ Check the [CHANGELOG](./CHANGELOG.md) for release notes.
 ## Presentation-day checklist
 
 1. Start Room Check before the audience arrives.
-2. If using `npm run share`, wait for the verified public link and test it on a phone using cellular data.
+2. If using a public link, wait for the **Room Check is ready** summary and test it on a phone using cellular data.
 3. Log in to `/interactions`, then open `/present` and load the deck.
 4. Start the presentation and pair the phone controller.
 5. Open `/share` and add the audience QR to a slide, or show it before the talk.
@@ -748,7 +746,7 @@ public/
 ├── carnival.css            active design and customiser styles
 └── fonts/                  local fonts
 scripts/
-├── share.mjs               quick or named Cloudflare tunnel
+├── share.mjs               quick/named Cloudflare tunnel with Serveo fallback
 ├── reset-password.mjs      password reset helper
 ├── backup-data.mjs         cross-platform .data backup
 ├── preflight.mjs           event-day readiness check
@@ -834,7 +832,9 @@ Target setup: Chromium desktop for the projector and host console (covered by th
 - Stable public links via named Cloudflare Tunnels and `PUBLIC_URL`, with automatic quick-tunnel / Serveo SSH fallback.
 - Static PowerPoint/ODP slide import and a sandboxed PowerPoint player for `.pptx` decks with animations, transitions, embedded video/audio, links, speaker notes and GIFs.
 - Controller **On this slide** panel for links, media play/pause, timeline seek, mute, volume and animation triggers.
+- Controller **Show notes** toggle for the current slide; speaker notes stay controller-only.
 - Configurable deck limit via `PRESENTATION_MAX_SLIDES` (default 80).
+- Presentation title auto-save/sync, mobile label wrapping and pointer-aware projector controls.
 
 ### Shipped in 3.2.0
 
@@ -863,6 +863,7 @@ Target setup: Chromium desktop for the projector and host console (covered by th
 
 ### Later
 
+- Multi-room hosting with room identifiers and per-room state, files and auth.
 - Persistent session history and exports.
 - Audience Q&A queue and moderation.
 - More presenter views and a run sheet.
