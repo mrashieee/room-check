@@ -143,12 +143,15 @@ function startNamedTunnel(token, publicUrl) {
       stdio: ["ignore", "pipe", "pipe"],
     });
     let connected = false;
+    let lastIssue = "";
     let stdoutBuffer = "";
     let stderrBuffer = "";
+    const redact = (line) => (token ? line.replaceAll(token, "[token]") : line);
 
     const onLine = (line) => {
       if (!line) return;
-      if (/registered tunnel connection/i.test(line)) {
+      const cleanLine = redact(line);
+      if (/registered tunnel connection/i.test(cleanLine)) {
         if (!connected) {
           connected = true;
           cleanup();
@@ -156,8 +159,9 @@ function startNamedTunnel(token, publicUrl) {
         }
         return;
       }
-      if (/error|failed|invalid|unauthorized/i.test(line)) {
-        warn(line.toLowerCase().includes("token") ? "Cloudflare reported a tunnel token problem." : `cloudflared: ${line}`);
+      if (/error|failed|invalid|not valid|unauthorized/i.test(cleanLine)) {
+        lastIssue = cleanLine;
+        warn(cleanLine.toLowerCase().includes("token") ? `Cloudflare reported a tunnel token problem: ${cleanLine}` : `cloudflared: ${cleanLine}`);
       }
     };
     const consume = (source) => (chunk) => {
@@ -173,7 +177,7 @@ function startNamedTunnel(token, publicUrl) {
       child.stdout?.off("data", onStdout);
       child.stderr?.off("data", onStderr);
       child.off("error", onError);
-      child.off("exit", onExit);
+      child.off("close", onExit);
     };
     const onStdout = consume("stdout");
     const onStderr = consume("stderr");
@@ -184,7 +188,8 @@ function startNamedTunnel(token, publicUrl) {
     const onExit = (code) => {
       if (shuttingDown) return;
       cleanup();
-      reject(new Error(`Cloudflare named tunnel exited early (code ${code ?? "unknown"}). Check CLOUDFLARE_TUNNEL_TOKEN and PUBLIC_URL.`));
+      const detail = lastIssue ? ` Cloudflare said: ${lastIssue}` : "";
+      reject(new Error(`Cloudflare named tunnel exited early (code ${code ?? "unknown"}).${detail} Check CLOUDFLARE_TUNNEL_TOKEN, PUBLIC_URL and that the tunnel Public Hostname points to http://localhost:${port}.`));
     };
     const timeout = setTimeout(() => {
       cleanup();
@@ -195,7 +200,7 @@ function startNamedTunnel(token, publicUrl) {
     child.stdout?.on("data", onStdout);
     child.stderr?.on("data", onStderr);
     child.on("error", onError);
-    child.on("exit", onExit);
+    child.on("close", onExit);
     child.stop = () => {
       if (child.exitCode === null) child.kill("SIGTERM");
     };
@@ -429,6 +434,9 @@ async function main() {
   } else {
     warn("The public link is not reachable yet:");
     console.log("  " + url);
+    if (providerLabel === "named Cloudflare tunnel") {
+      warn(`Check that ${url} is routed to this named tunnel and its Public Hostname points to http://localhost:${port}.`);
+    }
     warn(`Local fallback is still available at http://localhost:${port}`);
   }
 }
