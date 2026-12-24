@@ -447,6 +447,7 @@ a.landing-option:hover .landing-option-copy span {
 
 .present-display-bar {
   position: fixed;
+  z-index: 30;
   right: 18px;
   bottom: 16px;
   left: 18px;

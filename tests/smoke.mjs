@@ -104,10 +104,15 @@ async function revealDisplayControls(page) {
   if (!box) return;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height - 24);
   await page.waitForFunction(
-    () => document.querySelector(".present-display-bar")?.classList.contains("is-visible"),
+    () => {
+      const bar = document.querySelector(".present-display-bar");
+      return bar?.classList.contains("is-visible") && getComputedStyle(bar).opacity === "1";
+    },
     null,
     { timeout: 4000 },
   );
+  const back = await page.locator("#present-back").boundingBox();
+  if (back) await page.mouse.move(back.x + back.width / 2, back.y + back.height / 2);
 }
 
 function rgbToHex(value) {
